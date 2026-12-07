@@ -30,14 +30,22 @@ import {
   Home,
   Shield,
   Target,
-  Timer,
   TrendingUp,
+  Timer,
   Users,
   X,
   Zap,
 } from "@lucide/vue";
 import {
   labels,
+  captureKinds,
+  type CaptureKind,
+  editableInput,
+  clearReturnDetails,
+  effectiveReturnSpot,
+  needsReturnSpot,
+  returnType,
+  markReturnTouchdown,
   clockLabel,
   spotLabel,
   other,
@@ -51,13 +59,48 @@ import {
   type Kind,
   type PlayInput,
   type Team,
+  type TryChoice,
 } from "#shared/game";
 import type { GameSnapshot } from "#shared/storage";
 import { MAX_BACKUP_BYTES } from "#shared/storage";
+import { categories, describeCall } from "#shared/playbook";
+import { filterPlayLog, playLog } from "#shared/play-log";
+import { buildGameCsv } from "#shared/export-csv";
 import { foreground } from "#shared/theme";
+const { t, locale, setLocale } = useMidfieldI18n();
+function changeLanguage(event: Event) {
+  setLocale((event.target as HTMLSelectElement).value === "en" ? "en" : "de");
+}
+const averageFormat = computed(
+  () =>
+    new Intl.NumberFormat(locale.value, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }),
+);
+function formatAverage(value: string | number) {
+  const number = Number(value);
+  return value === "" || !Number.isFinite(number)
+    ? value
+    : averageFormat.value.format(number);
+}
+function rosterCount(count: number) {
+  return t(count === 1 ? "1 Spieler im Kader" : "{count} Spieler im Kader", {
+    count,
+  });
+}
+function downLabel(down: number) {
+  return locale.value === "en"
+    ? ["1st", "2nd", "3rd", "4th"][down - 1] || String(down)
+    : down + ".";
+}
 const game = useGame();
 const offline = useOffline();
-const rulesOpen = ref(false);
+const penaltiesOpen = ref(false);
+const lateralsOpen = ref(false);
+const conversionOpen = ref(false);
+const returnSpotOpen = ref(false);
+const conversion = ref<TryChoice | null>(null);
 const reviewing = ref<Play | null>(null);
 const reviewError = ref("");
 function correctPlay(input: PlayInput, reason: string) {
@@ -69,55 +112,55 @@ function correctPlay(input: PlayInput, reason: string) {
     reviewError.value = (e as Error).message;
   }
 }
-const otFirst = ref<Team>("home");
 function runAction(fn: () => void) {
   try {
     fn();
+    persistDraft();
     error.value = "";
   } catch (e) {
-    error.value = (e as Error).message;
+    notify((e as Error).message);
   }
 }
 const { plays, state, club, roster, status, settings, playbook, adjustments } =
   game;
 const focusMode = ref(false),
   fieldOpen = ref(false),
-  moreKinds = ref(false),
-  outcomeOpen = ref(false);
+  moreKinds = ref(false);
 const page = ref("live"),
   menuOpen = ref(false),
-  drawer = ref<"settings" | "help" | "situation" | null>(null);
+  drawer = ref<"settings" | "help" | null>(null);
 const toast = ref(""),
   error = ref(""),
   historyFilter = ref("all"),
-  analysisSide = ref<"offense" | "defense">("offense"),
-  advanced = ref(false);
+  analysisSide = ref<"offense" | "defense">("offense");
+
 const draft = reactive(game.blankInput());
 let draftReady = false;
 onMounted(() => {
   try {
     const saved = JSON.parse(localStorage.getItem("sideline-draft") || "null");
-    if (saved && JSON.stringify(saved.anchor) === JSON.stringify(state.value))
-      Object.assign(draft, saved.input);
+    if (saved && JSON.stringify(saved.anchor) === JSON.stringify(state.value)) {
+      Object.assign(draft, editableInput(saved.input));
+      const choice = saved.conversion;
+      if (choice && ["pat", "two"].includes(choice.kind) && ["good", "missed"].includes(choice.result))
+        conversion.value = choice;
+      penaltiesOpen.value = !!draft.penalties?.length;
+      lateralsOpen.value = !!draft.laterals?.length;
+    }
   } catch {}
   draftReady = true;
 });
-watch(
-  draft,
-  () => {
-    if (draftReady) {
-      try {
-        localStorage.setItem(
-          "sideline-draft",
-          JSON.stringify({ anchor: state.value, input: draft }),
-        );
-      } catch {
-        notify("Entwurf nicht gesichert. Speicher prüfen.");
-      }
-    }
-  },
-  { deep: true },
-);
+function persistDraft() {
+  if (!draftReady) return;
+  try {
+    localStorage.setItem("sideline-draft", JSON.stringify({
+      anchor: state.value, input: draft, conversion: conversion.value,
+    }));
+  } catch {
+    notify("Entwurf nicht gesichert. Speicher prüfen.");
+  }
+}
+watch([draft, conversion], persistDraft, { deep: true });
 const analysisDown = ref("all"),
   analysisDistance = ref("all");
 const half = ref<"all" | "first" | "second" | "ot">("all"),
@@ -150,54 +193,28 @@ const periodLabel = computed(() =>
         ? "OVERTIME"
         : "2. HALBZEIT",
 );
-const situation = reactive({ ...state.value });
-const situationClock = ref("");
-const holdStart = ref<number | null>(null),
-  heldSeconds = ref(0);
-let holdInterval: ReturnType<typeof setInterval> | undefined;
-function beginHold() {
-  if (holdStart.value !== null) return;
-  holdStart.value = performance.now();
-  heldSeconds.value = 0;
-  holdInterval = setInterval(() => {
-    heldSeconds.value = Math.round(
-      (performance.now() - (holdStart.value || 0)) / 1000,
-    );
-  }, 100);
+type SituationSection = "field" | "score" | "clock" | "controls";
+const situationSection = ref<SituationSection | null>(null);
+function toggleSituation(section: SituationSection) {
+  situationSection.value = situationSection.value === section ? null : section;
 }
-function finishHold(cancel = false) {
-  if (holdStart.value === null) return;
-  const elapsed = Math.max(
-    1,
-    Math.round((performance.now() - holdStart.value) / 1000),
-  );
-  clearInterval(holdInterval);
-  holdStart.value = null;
-  if (!cancel) {
-    draft.elapsed = Math.min(state.value.clock, elapsed);
-    draft.timeEstimated = true;
-    notify(`${draft.elapsed} Sekunden als Zeitschätzung übernommen`);
-  }
+function openGameControls() {
+  menuOpen.value = false;
+  situationSection.value = "controls";
+  nextTick(() => document.getElementById("inline-situation")?.scrollIntoView({ block: "nearest" }));
 }
-onBeforeUnmount(() => clearInterval(holdInterval));
-watch(drawer, (value) => {
-  if (value === "situation") {
-    Object.assign(situation, state.value);
-    situationClock.value = clockLabel(state.value.clock);
-  }
-});
-function saveSituation() {
+function changeSituation(values: Partial<State>) {
   try {
-    const m = /^(\d{1,2}):([0-5]\d)$/.exec(situationClock.value);
-    if (!m) throw new Error("Uhrzeit als MM:SS eingeben.");
-    game.adjustSituation({
-      ...situation,
-      clock: Number(m[1]) * 60 + Number(m[2]),
-      goalToGo:
-        situation.ball > 90 && situation.distance === 100 - situation.ball,
-    });
-    drawer.value = null;
-    notify("Spielsituation korrigiert · Statistik-Plays bleiben erhalten");
+    const next = { ...state.value, ...values };
+    if (values.ball !== undefined && next.phase === "scrimmage") {
+      next.distance = state.value.goalToGo ? 100 - next.ball : Math.min(next.distance, 100 - next.ball);
+    }
+    if (next.phase === "scrimmage" && (values.ball !== undefined || values.distance !== undefined)) {
+      next.goalToGo = next.distance === 100 - next.ball;
+    }
+    if (Object.keys(next).every((key) => next[key as keyof State] === state.value[key as keyof State])) return;
+    game.adjustSituation(next);
+    persistDraft();
   } catch (e) {
     notify((e as Error).message);
   }
@@ -215,18 +232,7 @@ function selectCall(
   if (category === "coverage")
     draft.coverageType = value ? coverageType || "" : "";
 }
-const callSummary = computed(() => {
-  const keys =
-    state.value.possession === "home"
-      ? ["personnel", "formation", "motion", "tag", "concept"]
-      : ["alignment", "coverage", "blitz", "stunt"];
-  return (
-    keys
-      .map((k) => draft[k as keyof PlayInput])
-      .filter((v) => v && v !== "Nicht erfasst")
-      .join(" · ") || "Playcall"
-  );
-});
+const callSummary = computed(() => describeCall(draft, state.value.possession === "home" ? "offense" : "defense") || t("Spielzugansage"));
 function setHex(key: "primary" | "secondary" | "accent", event: Event) {
   const value = (event.target as HTMLInputElement).value.trim();
   if (/^#[0-9a-f]{6}$/i.test(value)) club.value[key] = value;
@@ -312,7 +318,6 @@ const newPlayer = reactive({
 const editingPlayer = ref<{ number: string; team: Team } | null>(null);
 const showPlayerForm = ref(false),
   resetConfirm = ref(false),
-  clockInput = ref(""),
   importInput = ref<HTMLInputElement | null>(null);
 const nav = [
   { id: "setup", name: "Spiel", icon: Home },
@@ -338,69 +343,36 @@ const offensePlayers = computed(() =>
 const defenders = computed(() =>
   roster.value.filter((p) => p.team !== state.value.possession),
 );
-const filteredPlays = computed(() =>
-  [...plays.value]
-    .reverse()
-    .filter(
-      (p) =>
-        historyFilter.value === "all" ||
-        (historyFilter.value === "scoring" &&
-          (p.touchdown ||
-            p.safety ||
-            (["pat", "two", "fieldgoal"].includes(p.kind) &&
-              p.result === "good"))) ||
-        (historyFilter.value === "home" && p.before.possession === "home") ||
-        (historyFilter.value === "away" && p.before.possession === "away"),
-    ),
-);
+const logEntries = computed(() => playLog(plays.value, adjustments.value));
+const filteredLog = computed(() => filterPlayLog(logEntries.value, historyFilter.value));
 const liveStats = computed(() =>
   teamStats(plays.value, state.value.possession),
 );
 const selectedStats = computed(() =>
   statsTeam.value === "home" ? homeStats.value : awayStats.value,
 );
-const availableKinds = computed<Kind[]>(() =>
-  state.value.phase === "try"
-    ? state.value.overtime && state.value.overtime.round >= 2
-      ? ["two"]
-      : ["pat", "two"]
-    : state.value.phase === "kickoff"
-      ? ["kickoff"]
-      : [
-          "run",
-          "pass",
-          "sack",
-          "penalty",
-          "punt",
-          "fieldgoal",
-          "kneel",
-          "spike",
-          "grounding",
-          "wildsnap",
-        ],
-);
+const selectedKind = computed<CaptureKind>(() => draft.throwaway ? "throwaway" : draft.kind);
+const availableKinds = computed(() => captureKinds(state.value));
 const visibleKinds = computed(() =>
-  focusMode.value && !moreKinds.value && state.value.phase === "scrimmage"
-    ? availableKinds.value.filter((kind, i) => i < 3 || kind === draft.kind)
+  !moreKinds.value && state.value.phase === "scrimmage"
+    ? availableKinds.value.filter((kind, i) => i < 2 || kind === selectedKind.value)
     : availableKinds.value,
 );
 const resultOptions = computed(() =>
-  draft.kind === "pass"
+  draft.throwaway ? [["incomplete", "Incomplete"]] : draft.kind === "pass"
     ? [
         ["normal", "Complete"],
         ["incomplete", "Incomplete"],
         ["interception", "Interception"],
         ["fumble", "Fumble · lost"],
         ["fumble-kept", "Fumble · own"],
-        ["fumble-touchback", "Fumble · TB"],
       ]
     : ["run", "sack", "wildsnap"].includes(draft.kind)
       ? [
-          ["normal", "Down"],
+          ["normal", "Ballträger gestoppt"],
           ["fumble", "Fumble · lost"],
           ["fumble-kept", "Fumble · own"],
-          ["fumble-touchback", "Fumble · TB"],
-        ]
+          ]
       : ["fieldgoal", "pat", "two"].includes(draft.kind)
         ? [
             ["good", "Good"],
@@ -436,14 +408,7 @@ const showYards = computed(
     !["pat", "two", "spike", "kickoff"].includes(draft.kind) &&
     !["incomplete", "interception"].includes(draft.result),
 );
-const showReturn = computed(
-  () =>
-    ["interception", "fumble"].includes(draft.result) ||
-    (["punt", "kickoff"].includes(draft.kind) &&
-      !["touchback", "faircatch"].includes(draft.result)) ||
-    (draft.kind === "fieldgoal" &&
-      ["missed", "blocked", "muff"].includes(draft.result)),
-);
+const showReturn = computed(() => needsReturnSpot(draft));
 const preview = computed(() => {
   try {
     return applyPreview();
@@ -459,7 +424,7 @@ const previewLabel = computed(() =>
   state.value.ended
     ? "Final"
     : !preview.value
-      ? "Eingabe prüfen"
+      ? t("Eingabe prüfen")
       : preview.value.after.ended
         ? "Final"
         : preview.value?.after.overtime &&
@@ -469,16 +434,18 @@ const previewLabel = computed(() =>
                 state.value.overtime?.round)
           ? `OT${preview.value.after.overtime.round} · ${preview.value.after.possession === "home" ? club.value.short : club.value.opponentShort}`
           : preview.value?.touchdown
-            ? "Touchdown · +6 Punkte"
+            ? conversion.value && preview.value.after.phase === "try"
+              ? `Touchdown · ${conversion.value.kind === "pat" ? "PAT" : t("2-Point")} ${t(conversion.value.result === "good" ? "Good" : "Nicht erfolgreich")}`
+              : t("Touchdown · +6 Punkte")
             : preview.value?.safety
-              ? "Safety · +2 Punkte"
+              ? t("Safety · +2 Punkte")
               : preview.value?.after.phase === "try"
-                ? "Conversion folgt"
+                ? t("Conversion folgt")
                 : preview.value?.after.phase === "kickoff"
-                  ? "Kickoff folgt"
+                  ? t("Kickoff folgt")
                   : preview.value?.after.possession !== state.value.possession
-                    ? "Ballbesitz wechselt"
-                    : `${preview.value?.after.down ?? state.value.down}. & ${preview.value?.after.goalToGo ? "Goal" : (preview.value?.after.distance ?? state.value.distance)} · ${spotLabel(preview.value?.after.ball ?? state.value.ball)}`,
+                    ? t("Ballbesitz wechselt")
+                    : `${downLabel(preview.value?.after.down ?? state.value.down)} & ${preview.value?.after.goalToGo ? "Goal" : (preview.value?.after.distance ?? state.value.distance)} · ${spotLabel(preview.value?.after.ball ?? state.value.ball)}`,
 );
 const theme = computed(() => ({
   "--club-primary": club.value.primary,
@@ -498,6 +465,7 @@ function keyboard(event: KeyboardEvent) {
   if (
     drawer.value ||
     reviewing.value ||
+    (conversionOpen.value || returnSpotOpen.value) ||
     page.value !== "live" ||
     event.ctrlKey ||
     event.metaKey ||
@@ -509,7 +477,7 @@ function keyboard(event: KeyboardEvent) {
   if (/^[1-8]$/.test(event.key) && availableKinds.value[n]) {
     event.preventDefault();
     selectKind(availableKinds.value[n]!);
-    if (n >= 3) moreKinds.value = true;
+    if (n >= 2) moreKinds.value = true;
   }
 }
 onMounted(() => window.addEventListener("keydown", keyboard));
@@ -517,6 +485,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", keyboard));
 function navigate(id: string) {
   if (!nav.some((n) => n.id === id)) return;
   page.value = id;
+  situationSection.value = null;
   menuOpen.value = false;
   if (import.meta.client && location.hash !== "#" + id) location.hash = id;
   nextTick(() => {
@@ -538,20 +507,22 @@ onMounted(() => {
 onBeforeUnmount(() => window.removeEventListener("hashchange", readLocation));
 useHead({
   title: computed(
-    () => `${nav.find((n) => n.id === page.value)?.name} · MIDFIELD`,
+    () =>
+      `${t(nav.find((n) => n.id === page.value)?.name || "MIDFIELD")} · MIDFIELD`,
   ),
 });
-function selectKind(kind: Kind) {
-  outcomeOpen.value = false;
+function selectKind(choice: CaptureKind) {
+  const kind = choice === "throwaway" ? "pass" : choice;
+  draft.throwaway = choice === "throwaway";
+  conversion.value = null;
+  conversionOpen.value = false;
+  lateralsOpen.value = false;
   draft.kind = kind;
-  draft.returns = [];
+  clearReturnDetails(draft);
+  returnSpotOpen.value = false;
   draft.laterals = [];
-  draft.penalties = [];
-  draft.recoveryTeam = undefined;
-  draft.blockedBy = "";
-  draft.untimedAfter = false;
   draft.yards = kind === "sack" ? -5 : kind === "kneel" ? -1 : 0;
-  draft.result = ["pat", "two", "fieldgoal"].includes(kind) ? "good" : "normal";
+  draft.result = draft.throwaway ? "incomplete" : ["pat", "two", "fieldgoal"].includes(kind) ? "good" : "normal";
   draft.penaltyTeam = state.value.possession;
   const position = ["pass", "sack", "spike", "kneel", "two"].includes(kind)
     ? "QB"
@@ -561,7 +532,7 @@ function selectKind(kind: Kind) {
   draft.player =
     offensePlayers.value.find((p) => p.position === position)?.number || "";
   draft.target =
-    offensePlayers.value.find((p) => p.position === "WR")?.number || "";
+    draft.throwaway ? "" : offensePlayers.value.find((p) => p.position === "WR")?.number || "";
   error.value = "";
 }
 watch(
@@ -571,7 +542,11 @@ watch(
 );
 watch(
   () => state.value.possession,
-  () => selectKind(availableKinds.value[0] || "run"),
+  () => {
+    for (const { id } of categories) draft[id] = "";
+    draft.coverageType = "";
+    selectKind(availableKinds.value[0] || "run");
+  },
   { flush: "sync" },
 );
 watch(
@@ -580,6 +555,67 @@ watch(
     if (["incomplete", "interception"].includes(draft.result)) draft.yards = 0;
   },
 );
+const returnKind = computed(() => returnType(draft, state.value));
+const offensiveTouchdown = computed(() =>
+  ["run", "pass"].includes(draft.kind) && !draft.throwaway &&
+  ["normal", "fumble-kept"].includes(draft.result),
+);
+const kickRecovery = computed(() => ["fieldgoal", "punt"].includes(draft.kind) &&
+  draft.result === "blocked" && draft.recoveryTeam === state.value.possession);
+const touchdownGain = computed(() => !!(
+  (offensiveTouchdown.value && draft.yards === 100 - state.value.ball) ||
+  (returnKind.value && draft.returns?.at(-1)?.to === 100 && !draft.returns.at(-1)?.fumbled) ||
+  (kickRecovery.value && draft.returnSpot === 100)
+));
+watch(touchdownGain, (active) => {
+  if (!active) {
+    conversion.value = null;
+    conversionOpen.value = false;
+  }
+});
+function selectResult(result: PlayInput["result"]) {
+  const wasOffensiveTouchdown = offensiveTouchdown.value && touchdownGain.value;
+  if (result === draft.result && !wasOffensiveTouchdown) return;
+  if (wasOffensiveTouchdown) draft.yards = 0;
+  draft.result = result;
+  clearReturnDetails(draft);
+  if (["incomplete", "interception"].includes(result)) draft.laterals = [];
+  if (!["run", "pass"].includes(draft.kind) || result !== "normal") lateralsOpen.value = false;
+}
+function selectTouchdown(firstSpot?: number) {
+  if (returnKind.value) {
+    if (!markReturnTouchdown(draft, state.value, firstSpot)) {
+      if (!draft.returns?.length) returnSpotOpen.value = true;
+      return;
+    }
+  } else if (kickRecovery.value) {
+    draft.returnSpot = 100;
+    draft.kickSpotOverride = true;
+  } else if (offensiveTouchdown.value) {
+    draft.yards = 100 - state.value.ball;
+    draft.creditedYards = null;
+  } else {
+    return;
+  }
+  returnSpotOpen.value = false;
+  if (preview.value?.touchdown && !preview.value.after.ended && preview.value.after.phase === "try") {
+    conversionOpen.value = true;
+  }
+}
+function selectConversion(choice: TryChoice | null) {
+  conversion.value = choice;
+  conversionOpen.value = false;
+}
+const gains = [1, 5, 10, 20, 50];
+const losses = gains.map((yards) => -yards);
+const kickDistance = computed(() => ["punt", "fieldgoal", "penalty"].includes(draft.kind));
+const lossOnly = computed(() => ["sack", "kneel", "grounding", "wildsnap"].includes(draft.kind));
+const yardSteps = computed(() => kickDistance.value ? gains : lossOnly.value ? losses : [...gains, ...losses]);
+function addYards(change: number) {
+  const minimum = kickDistance.value ? 0 : -state.value.ball;
+  const maximum = kickDistance.value ? 110 : lossOnly.value ? 0 : 100 - state.value.ball;
+  draft.yards = Math.min(maximum, Math.max(minimum, (Number(draft.yards) || 0) + change));
+}
 function chooseSpot(spot: number) {
   if (["run", "pass", "sack", "kneel"].includes(draft.kind))
     draft.yards = spot - state.value.ball;
@@ -594,46 +630,79 @@ function savePlay() {
         draft.airYards === null || String(draft.airYards) === ""
           ? null
           : Number(draft.airYards),
-    });
+    }, conversion.value);
     const next = availableKinds.value[0] || "run";
     Object.assign(draft, game.blankInput());
     selectKind(next);
-    outcomeOpen.value = false;
-    rulesOpen.value = false;
-    advanced.value = false;
+    penaltiesOpen.value = false;
+    lateralsOpen.value = false;
     callOpen.value = false;
     moreKinds.value = false;
     error.value = "";
     notify(
-      `${labels[p.kind]} ${p.yards > 0 ? "+" : ""}${p.yards} Yards gespeichert${p.touchdown ? " · TOUCHDOWN!" : ""}`,
+      t("{play} {yards} Yards gespeichert{score}", {
+        play: t(labels[p.kind]),
+        yards: (p.yards > 0 ? "+" : "") + p.yards,
+        score: p.touchdown ? " · TOUCHDOWN!" : "",
+      }),
     );
   } catch (e) {
     error.value = (e as Error).message;
   }
 }
 function undoPlay() {
+  if (game.canUndoControl.value) {
+    game.undoControl();
+    persistDraft();
+    notify("Letzte Spielkontrolle zurückgenommen.");
+    return;
+  }
   const last = game.undo();
   if (last) {
-    Object.assign(draft, last);
+    Object.assign(draft, editableInput(last));
+    penaltiesOpen.value = !!draft.penalties?.length;
+    lateralsOpen.value = !!draft.laterals?.length;
     notify(
       "Letzten Spielzug zurückgenommen. Eingabe zur Korrektur wiederhergestellt.",
     );
-    page.value = "live";
+    navigate("live");
   }
 }
 function playerName(number: string, team: Team) {
   return (
     roster.value.find((p) => p.number === number && p.team === team)?.name ||
-    "Spieler offen"
+    t("Spieler offen")
   );
 }
-function playDescription(p: (typeof plays.value)[number]) {
-  if (p.kind === "penalty")
-    return `${p.penaltyTeam === "home" ? club.value.short : club.value.opponentShort} · ${p.note || "Strafe"} · ${p.yards} Yds`;
-  if (p.kind === "spike" || p.kind === "kneel") return "Team-Spielzug";
-  if (p.kind === "pass")
-    return `#${p.player || "?"} → #${p.target || "?"} · ${p.result === "incomplete" ? "Incomplete" : p.result === "interception" ? "Interception" : playerName(p.target, p.before.possession)}`;
-  return `#${p.player || "?"} ${playerName(p.player, p.before.possession)}${p.result === "good" ? " · Erfolgreich" : p.result === "missed" ? " · Fehlversuch" : p.result === "touchback" ? " · Touchback" : ""}`;
+function playDescription(p: Play) {
+  const who = p.player ? `#${p.player} ${playerName(p.player, p.before.possession)}` : "";
+  const parts: string[] = [];
+  if (p.countsStats === false && p.kind !== "penalty") {
+    parts.push(t("Kein Spielzug"));
+  } else if (p.kind === "penalty" && !p.penalties?.length) {
+    parts.push(p.penaltyTeam === "home" ? club.value.short : club.value.opponentShort, p.note || t("Strafe"), `${p.yards} yds`);
+  } else if (p.kind === "spike" || p.kind === "kneel") {
+    parts.push(t("Team-Spielzug"));
+  } else if (p.kind === "pass") {
+    if (p.player) parts.push(`#${p.player}` + (p.target ? ` → #${p.target}` : ""));
+    parts.push(t(p.throwaway ? "Throwaway" : p.result === "incomplete" ? "Incomplete" : p.result === "interception" ? "Interception" : "Complete"));
+  } else if (who) {
+    parts.push(who);
+  }
+  if (p.touchdown) parts.push("Touchdown");
+  if (p.countsStats !== false) {
+    if (p.result === "fumble" || p.result === "fumble-touchback") parts.push(t("Fumble · lost"));
+    if (p.result === "fumble-kept") parts.push(t("Fumble · own"));
+    if (p.result === "good") parts.push(t("Good"));
+    if (p.result === "missed") parts.push(t("Nicht erfolgreich"));
+    if (p.result === "touchback") parts.push("Touchback");
+  }
+  for (const foul of p.penalties || []) {
+    const team = foul.team === "home" ? club.value.short : club.value.opponentShort;
+    const status = t({ accepted: "Accepted", declined: "Declined", offsetting: "Offsetting" }[foul.status]);
+    parts.push(`${team} · ${foul.name || t("Strafe")} (${status}${foul.status === "accepted" ? `, ${foul.yards} yds` : ""})`);
+  }
+  return parts.join(" · ");
 }
 const halftimeComparison = computed(() =>
   ["first", "second"].map((h) => ({
@@ -877,81 +946,10 @@ const comparison = computed(() => [
   },
 ]);
 function exportFile(format: "json" | "csv") {
-  let content: string;
-  if (format === "json") content = game.exportSnapshot();
-  else {
-    const cell = (v: unknown) =>
-      '"' +
-      String(v)
-        .replace(/"/g, '""')
-        .replace(/^[\s]*[=+@-]/, "'") +
-      '"';
-    content =
-      "Quarter,Clock,Team,Down,Distance,Spot,Type,Yards,Player,Target,Result,Formation,Direction,AirYards,Tackler,Assist,Note,Personnel,Motion,Tag,Concept,Alignment,Coverage,CoverageType,Blitz,Stunt,TimeEstimated,Interceptor,ForcedBy,RecoveredBy,Breakup,Overtime,Returns,Laterals,Penalties,CountsStats\n" +
-      plays.value
-        .map((p) =>
-          [
-            p.before.quarter,
-            clockLabel(p.before.clock),
-            p.before.possession,
-            p.before.down,
-            p.before.distance,
-            p.before.ball,
-            p.kind,
-            p.yards,
-            p.player,
-            p.target,
-            p.result,
-            p.formation,
-            p.direction,
-            p.airYards ?? "",
-            p.tackler,
-            p.assist,
-            p.note,
-            p.personnel || "",
-            p.motion || "",
-            p.tag || "",
-            p.concept || "",
-            p.alignment || "",
-            p.coverage || "",
-            p.coverageType || "",
-            p.blitz || "",
-            p.stunt || "",
-            p.timeEstimated || false,
-            p.interceptor || "",
-            p.forcedBy || "",
-            p.recoveredBy || "",
-            p.breakup || "",
-            p.before.overtime?.round || "",
-            JSON.stringify(p.returns || []),
-            JSON.stringify(p.laterals || []),
-            JSON.stringify(p.penalties || []),
-            p.countsStats !== false,
-          ]
-            .map(cell)
-            .join(","),
-        )
-        .join("\n");
-    const home = teamStats(plays.value, "home"),
-      away = teamStats(plays.value, "away");
-    content +=
-      "\n\nStatistik," +
-      cell(club.value.short) +
-      "," +
-      cell(club.value.opponentShort) +
-      "\n" +
-      [
-        ["Total Yards", home.yards, away.yards],
-        ["Passing Yards", home.passYards, away.passYards],
-        ["Rushing Yards", home.rushYards, away.rushYards],
-        ["Yards per Play", home.ypp, away.ypp],
-        ["Success Rate", home.success, away.success],
-        ["First Downs", home.firstDowns, away.firstDowns],
-        ["Turnovers", home.turnovers, away.turnovers],
-      ]
-        .map((row) => row.map(cell).join(","))
-        .join("\n");
-  }
+  const content =
+    format === "json"
+      ? game.exportSnapshot()
+      : buildGameCsv(plays.value, club.value, locale.value);
   const url = URL.createObjectURL(
     new Blob([content], {
       type: format === "json" ? "application/json" : "text/csv;charset=utf-8",
@@ -962,7 +960,7 @@ function exportFile(format: "json" | "csv") {
   a.download = `midfield-${club.value.short.toLowerCase()}.${format}`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  notify(`${format.toUpperCase()}-Download gestartet`);
+  notify(t("{format}-Download gestartet", { format: format.toUpperCase() }));
 }
 const backupFile = ref("");
 const backupText = ref("");
@@ -1072,24 +1070,10 @@ function addPlayer() {
   });
   notify("Spieler zum Kader hinzugefügt");
 }
-function setClock() {
-  const match = /^(\d{1,2}):([0-5]\d)$/.exec(clockInput.value);
-  if (!match) {
-    notify("Zeit bitte als MM:SS eingeben.");
-    return;
-  }
-  const next = Number(match[1]) * 60 + Number(match[2]);
-  if (next > state.value.clock) {
-    notify("Endzeit muss vor der aktuellen Uhrzeit liegen.");
-    return;
-  }
-  draft.elapsed = state.value.clock - next;
-  drawer.value = null;
-}
 function advanceQuarter() {
   try {
     game.nextQuarter();
-    drawer.value = null;
+    persistDraft();
     notify("Nächstes Quarter gestartet");
   } catch (e) {
     notify((e as Error).message);
@@ -1120,7 +1104,7 @@ function advanceQuarter() {
       @close="reviewing = null"
       @save="correctPlay"
       ><p v-if="reviewError" class="error-message" role="alert">
-        {{ reviewError }}
+        {{ t(reviewError) }}
       </p></ReviewPlay
     >
     <div
@@ -1131,52 +1115,58 @@ function advanceQuarter() {
     <aside class="sidebar" :inert="!!drawer" :class="{ open: menuOpen }">
       <button
         class="brand"
-        aria-label="MIDFIELD Startseite"
+        :aria-label="t('MIDFIELD Startseite')"
         @click="navigate('setup')"
       >
         <span class="brand-mark" aria-hidden="true">M</span
-        ><span class="brand-name">MIDFIELD<span>EVERY PLAY COUNTS.</span></span>
+        ><span class="brand-name"
+          >MIDFIELD<span>{{ t("EVERY PLAY COUNTS.") }}</span></span
+        >
       </button>
       <button class="club-switch" @click="drawer = 'settings'">
         <div class="club-emblem"><Shield :size="21" /></div>
-        <span>{{ club.name }}<small>Club Workspace</small></span
+        <span
+          >{{ club.name }}<small>{{ t("Club Workspace") }}</small></span
         ><ChevronDown :size="15" />
       </button>
-      <span class="nav-label">GAMEDAY</span>
-      <nav aria-label="Hauptnavigation">
+      <span class="nav-label">{{ t("GAMEDAY") }}</span>
+      <nav :aria-label="t('Hauptnavigation')">
         <button
           v-for="item in nav"
           :key="item.id"
           :class="{ active: page === item.id }"
-          :aria-label="item.name"
-          :title="item.name"
+          :aria-label="t(item.name)"
+          :title="t(item.name)"
           @click="navigate(item.id)"
         >
-          <component :is="item.icon" :size="19" /><span>{{ item.name }}</span
+          <component :is="item.icon" :size="19" /><span>{{ t(item.name) }}</span
           ><span v-if="item.id === 'live'" class="nav-live-dot"></span>
         </button>
       </nav>
       <div class="sidebar-game">
-        <span class="eyebrow">AKTUELLES SPIEL</span>
+        <span class="eyebrow">{{ t("AKTUELLES SPIEL") }}</span>
         <div class="mini-match">
           {{ club.short }} <span>vs.</span> {{ club.opponentShort }}
         </div>
         <small>{{
-          game.isDemo.value ? "Demospiel · Beispieldaten" : "Aktuelles Spiel"
+          t(game.isDemo.value ? "Demospiel · Beispieldaten" : "Aktuelles Spiel")
         }}</small>
         <div class="game-status">
-          <span class="tiny-dot"></span> Erfassung aktiv
+          <span class="tiny-dot"></span> {{ t("Erfassung aktiv") }}
         </div>
       </div>
       <div class="sidebar-bottom">
+        <button @click="openGameControls"><Timer :size="19" /> {{ t("Timeouts & Quarter") }}</button>
         <button @click="drawer = 'settings'">
-          <Settings2 :size="19" /> Einstellungen</button
+          <Settings2 :size="19" /> {{ t("Einstellungen") }}</button
         ><button @click="drawer = 'help'">
-          <CircleHelp :size="19" /> Kurzanleitung
+          <CircleHelp :size="19" /> {{ t("Kurzanleitung") }}
         </button>
         <div class="operator">
           <div class="avatar">MC</div>
-          <span>MIDFIELD Crew<small>Lokaler Arbeitsbereich</small></span
+          <span
+            >{{ t("MIDFIELD Crew")
+            }}<small>{{ t("Lokaler Arbeitsbereich") }}</small></span
           ><span class="operator-dot"></span>
         </div>
       </div>
@@ -1186,23 +1176,23 @@ function advanceQuarter() {
         <div class="breadcrumb">
           <button
             class="icon-button menu-toggle"
-            aria-label="Menü öffnen"
+            :aria-label="t('Menü öffnen')"
             @click="menuOpen = true"
           >
             <Menu :size="22" /></button
           ><button
             class="app-wordmark"
-            aria-label="MIDFIELD Spielübersicht"
+            :aria-label="t('MIDFIELD Spielübersicht')"
             @click="navigate('setup')"
           >
             MIDFIELD</button
           ><span class="topbar-divider"></span
           ><strong class="current-view">{{
-            nav.find((n) => n.id === page)?.name
+            t(nav.find((n) => n.id === page)?.name ?? "")
           }}</strong
           ><span v-if="game.isDemo.value" class="demo-pill">DEMO</span>
         </div>
-        <nav class="tab-dock" aria-label="Ansichten">
+        <nav class="tab-dock" :aria-label="t('Ansichten')">
           <button
             v-for="item in nav"
             :key="item.id"
@@ -1210,21 +1200,36 @@ function advanceQuarter() {
             :aria-current="page === item.id ? 'page' : undefined"
             @click="navigate(item.id)"
           >
-            <component :is="item.icon" :size="22" /><span>{{ item.name }}</span>
+            <component :is="item.icon" :size="22" /><span>{{
+              t(item.name)
+            }}</span>
           </button>
         </nav>
         <div class="topbar-right">
+          <select
+            class="language-switch"
+            :aria-label="t('Sprache')"
+            :value="locale"
+            @change="changeLanguage"
+          >
+            <option value="de" lang="de">DE</option>
+            <option value="en" lang="en">EN</option>
+          </select>
           <button
             v-if="page === 'live'"
             class="icon-button focus-access"
-            aria-label="Fokusmodus umschalten"
+            :aria-label="t('Fokusmodus umschalten')"
             @click="focusMode = !focusMode"
           >
             <Maximize2 :size="18" /></button
           ><button
             class="icon-button theme-toggle"
             :aria-label="
-              settings.night ? 'Tagmodus aktivieren' : 'Nachtmodus aktivieren'
+              t(
+                settings.night
+                  ? 'Tagmodus aktivieren'
+                  : 'Nachtmodus aktivieren',
+              )
             "
             @click="settings.night = !settings.night"
           >
@@ -1234,20 +1239,20 @@ function advanceQuarter() {
             /></button
           ><span class="save-state"
             ><CheckCheck :size="16" />
-            {{ status === "Lokal gespeichert" ? "Gesichert" : status }}</span
+            {{ t(status === "Lokal gespeichert" ? "Gesichert" : status) }}</span
           ><span
             class="offline-state"
             :class="{ ready: offline.available.value }"
-            >{{ offline.label.value }}</span
+            >{{ t(offline.label.value) }}</span
           ><button
             class="icon-button settings-access"
-            aria-label="Clubfarben einstellen"
+            :aria-label="t('Clubfarben einstellen')"
             @click="drawer = 'settings'"
           >
             <Palette :size="19" /></button
           ><button
             class="icon-button"
-            aria-label="Anleitung öffnen"
+            :aria-label="t('Anleitung öffnen')"
             @click="drawer = 'help'"
           >
             <CircleHelp :size="20" />
@@ -1257,55 +1262,63 @@ function advanceQuarter() {
       </header>
       <div v-if="game.storageError.value" class="storage-alert" role="alert">
         <div>
-          <strong>Speicherung prüfen</strong>
-          <p>{{ game.storageError.value }}</p>
+          <strong>{{ t("Speicherung prüfen") }}</strong>
+          <p>{{ t(game.storageError.value) }}</p>
         </div>
-        <button class="button light" @click="game.retrySave()">Erneut</button>
+        <button class="button light" @click="game.retrySave()">
+          {{ t("Erneut") }}
+        </button>
         <button class="button light" @click="exportFile('json')">
-          Sichern
+          {{ t("Sichern") }}
         </button>
       </div>
       <main
         id="main-content"
         tabindex="-1"
-        :aria-label="nav.find((n) => n.id === page)?.name"
+        :aria-label="t(nav.find((n) => n.id === page)?.name ?? '')"
       >
         <div class="page-heading">
           <div>
             <div class="eyebrow">
-              <span class="tiny-dot"></span> GAMEDAY WORKSPACE
-              <span v-if="game.isDemo.value" class="demo-label">DEMOSPIEL</span>
+              <span class="tiny-dot"></span> {{ t("GAMEDAY WORKSPACE") }}
+              <span v-if="game.isDemo.value" class="demo-label">{{
+                t("DEMOSPIEL")
+              }}</span>
             </div>
             <h1>
               {{
-                page === "setup"
-                  ? "Bereit für den nächsten Play."
-                  : page === "playbook"
-                    ? "Playbook"
-                    : page === "live"
-                      ? "Nah am Spiel. Jeder Play zählt."
-                      : page === "dashboard"
-                        ? "Spielanalyse"
-                        : page === "history"
-                          ? "Spielverlauf"
-                          : "Gameday-Kader"
+                t(
+                  page === "setup"
+                    ? "Bereit für den nächsten Play."
+                    : page === "playbook"
+                      ? "Playbook"
+                      : page === "live"
+                        ? "Nah am Spiel. Jeder Play zählt."
+                        : page === "dashboard"
+                          ? "Spielanalyse"
+                          : page === "history"
+                            ? "Spielverlauf"
+                            : "Gameday-Kader",
+                )
               }}
             </h1>
             <p>
               {{
-                page === "setup"
-                  ? game.isDemo.value
-                    ? "Demospiel mit Beispieldaten. Alle Funktionen sind direkt ausprobierbar."
-                    : "Erfassung fortsetzen oder das Spiel auswerten."
-                  : page === "playbook"
-                    ? "Einmal vorbereiten. Im Spiel nur noch antippen."
-                    : page === "live"
-                      ? "Schnell erfassen. Sofort verstehen."
-                      : page === "dashboard"
-                        ? "Alle Auswertungen aktualisieren sich mit jedem erfassten Spielzug."
-                        : page === "history"
-                          ? "Das Protokoll ist die gemeinsame Grundlage aller Statistiken."
-                          : "Spieler auswählen statt Namen tippen – direkt an der Sideline."
+                t(
+                  page === "setup"
+                    ? game.isDemo.value
+                      ? "Demospiel mit Beispieldaten. Alle Funktionen sind direkt ausprobierbar."
+                      : "Erfassung fortsetzen oder das Spiel auswerten."
+                    : page === "playbook"
+                      ? "Einmal vorbereiten. Im Spiel nur noch antippen."
+                      : page === "live"
+                        ? "Schnell erfassen. Sofort verstehen."
+                        : page === "dashboard"
+                          ? "Alle Auswertungen aktualisieren sich mit jedem erfassten Spielzug."
+                          : page === "history"
+                            ? "Das Protokoll ist die gemeinsame Grundlage aller Statistiken."
+                            : "Spieler auswählen statt Namen tippen – direkt an der Sideline.",
+                )
               }}
             </p>
           </div>
@@ -1317,12 +1330,12 @@ function advanceQuarter() {
               @click="focusMode = !focusMode"
             >
               <Maximize2 :size="17" />
-              {{ focusMode ? "Übersicht" : "Fokusmodus" }}</button
+              {{ t(focusMode ? "Übersicht" : "Fokusmodus") }}</button
             ><button
               class="button light export-button"
               @click="exportFile('csv')"
             >
-              <ArrowDownToLine :size="17" /> Export
+              <ArrowDownToLine :size="17" /> {{ t("Export") }}
             </button>
           </div>
         </div>
@@ -1330,69 +1343,84 @@ function advanceQuarter() {
           :state="state"
           :club="club"
           @settings="drawer = 'settings'"
-          @situation="
-            drawer = 'situation';
-            clockInput = clockLabel(state.clock);
-          "
+          :expanded="situationSection"
+          @situation="toggleSituation"
+          @spot="changeSituation({ ball: $event })"
+        />
+        <SituationEditor
+          v-if="situationSection" :section="situationSection" :state="state" :home="club.short" :away="club.opponentShort"
+          :clock-limit="Math.max(settings.quarterMinutes * 60, state.clock)" :play-clock-default="settings.playClock" :can-undo="game.canUndoControl.value"
+          @close="situationSection = null" @section="situationSection = $event" @change="changeSituation"
+          @timeout="runAction(() => game.timeout($event))" @next-first="runAction(() => game.nextOvertimeFirst($event))" @undo="runAction(() => game.undoControl())"
+          @advance="advanceQuarter" @overtime="runAction(() => game.overtime($event))" @end="runAction(() => game.endGame())"
+          @end-clock="draft.elapsed = $event; draft.timeEstimated = false; situationSection = null"
         />
 
         <template v-if="page === 'setup'">
           <section class="game-launch">
             <div>
               <span class="eyebrow">{{
-                state.ended ? "SPIEL BEENDET" : "AKTUELLER SPIELSTAND"
+                t(state.ended ? "SPIEL BEENDET" : "AKTUELLER SPIELSTAND")
               }}</span>
               <h2>{{ club.short }} vs. {{ club.opponentShort }}</h2>
               <p>
-                {{ plays.length }} Plays erfasst ·
-                {{ game.isDemo.value ? "Beispieldaten" : "Auf diesem Gerät" }}
+                {{ plays.length }} {{ t("Plays erfasst ·") }}
+                {{
+                  t(game.isDemo.value ? "Beispieldaten" : "Auf diesem Gerät")
+                }}
               </p>
             </div>
             <button class="button primary" @click="navigate('live')">
-              <Radio :size="20" />{{ state.ended ? "Zum Spiel" : "Erfassen"
+              <Radio :size="20" />{{ t(state.ended ? "Zum Spiel" : "Erfassen")
               }}<ArrowRight :size="20" />
             </button>
           </section>
           <div class="setup-cards">
             <button class="setup-card offense-card" @click="startSide('home')">
               <span class="setup-card-icon"><ArrowUpRight :size="34" /></span
-              ><span class="eyebrow">UNSERE OFFENSE</span
-              ><strong>Offense</strong>
+              ><span class="eyebrow">{{ t("UNSERE OFFENSE") }}</span
+              ><strong>{{ t("Offense") }}</strong>
               <p>
-                Yards, Conversions und Playcalls.<br />So kommt eure Offense
-                voran.
+                {{ t("Yards, Conversions und Playcalls.") }}<br />{{
+                  t("So kommt eure Offense voran.")
+                }}
               </p>
               <span class="setup-card-footer"
-                >{{ homeStats.plays }} Plays <i>·</i> {{ homeStats.ypp }} Yds /
-                Play <ArrowRight :size="22"
+                >{{ homeStats.plays }} {{ t("Plays") }} <i>·</i>
+                {{ formatAverage(homeStats.ypp) }} {{ t("Yds / Play") }}
+                <ArrowRight :size="22"
               /></span></button
             ><button class="setup-card defense-card" @click="startSide('away')">
               <span class="setup-card-icon"><Shield :size="34" /></span
-              ><span class="eyebrow">UNSERE DEFENSE</span
-              ><strong>Defense</strong>
+              ><span class="eyebrow">{{ t("UNSERE DEFENSE") }}</span
+              ><strong>{{ t("Defense") }}</strong>
               <p>
-                Zugelassene Yards und Defense-Credits.<br />So stoppt ihr den
-                Gegner.
+                {{ t("Zugelassene Yards und Defense-Credits.") }}<br />{{
+                  t("So stoppt ihr den Gegner.")
+                }}
               </p>
               <span class="setup-card-footer"
-                >{{ awayStats.plays }} Plays <i>·</i> {{ awayStats.ypp }} Yds
-                zugelassen <ArrowRight :size="22"
+                >{{ awayStats.plays }} {{ t("Plays") }} <i>·</i>
+                {{ formatAverage(awayStats.ypp) }} {{ t("Yds zugelassen") }}
+                <ArrowRight :size="22"
               /></span>
             </button>
           </div>
           <div class="setup-tools">
             <button class="panel" @click="navigate('playbook')">
               <BookOpen :size="24" /><span
-                ><strong>Playbook</strong
+                ><strong>{{ t("Playbook") }}</strong
                 ><small
-                  >{{ playbook.length }} eigene Begriffe · Offense &
-                  Defense</small
+                  >{{ playbook.length }}
+                  {{ t("eigene Begriffe · Offense & Defense") }}</small
                 ></span
               ><ChevronRight :size="18" /></button
             ><button class="panel" @click="drawer = 'settings'">
               <Palette :size="24" /><span
-                ><strong>Club & Spiel</strong
-                ><small>Logo, Farben, Gegner und Quarterlänge</small></span
+                ><strong>{{ t("Club & Spiel") }}</strong
+                ><small>{{
+                  t("Logo, Farben, Gegner und Quarterlänge")
+                }}</small></span
               ><ChevronRight :size="18" />
             </button></div
         ></template>
@@ -1402,13 +1430,16 @@ function advanceQuarter() {
         <template v-else-if="page === 'live'">
           <div class="live-layout">
             <div class="capture-column">
-              <section class="fieldline-context" aria-label="Spielsituation">
+              <section
+                class="fieldline-context"
+                :aria-label="t('Spielsituation')"
+              >
                 <div class="fieldline-context-row">
                   <button
-                    @click="drawer = 'situation'"
-                    aria-label="Down und Distanz bearbeiten"
+                    @click="toggleSituation('field')" :aria-expanded="situationSection === 'field'"
+                    :aria-label="t('Down und Distanz bearbeiten')"
                   >
-                    <small>Down</small
+                    <small>{{ t("Down") }}</small
                     ><strong>{{
                       state.ended
                         ? "Final"
@@ -1416,33 +1447,40 @@ function advanceQuarter() {
                           ? "Conversion"
                           : state.phase === "kickoff"
                             ? "Kickoff"
-                            : state.down +
-                              ". & " +
+                            : downLabel(state.down) +
+                              " & " +
                               (state.goalToGo ? "Goal" : state.distance)
                     }}</strong>
                   </button>
                   <button
-                    @click="fieldOpen = !fieldOpen"
-                    :aria-expanded="fieldOpen"
-                    aria-label="Feld öffnen"
+                    @click="toggleSituation('field')"
+                    :aria-expanded="situationSection === 'field'"
+                    :aria-label="t('Ballspot korrigieren')"
                   >
-                    <small>Spot</small
+                    <small>{{ t("Spot") }}</small
                     ><strong>{{ spotLabel(state.ball) }}</strong
                     ><ChevronDown :size="15" />
                   </button>
+                  <button @click="toggleSituation('field')" :aria-expanded="situationSection === 'field'">
+                    <small>{{ t("Hashmark") }}</small><strong>{{ t(state.hash === "left" ? "Links" : state.hash === "right" ? "Rechts" : "Mitte") }}</strong>
+                  </button>
+                  <button @click="fieldOpen = !fieldOpen" :aria-expanded="fieldOpen" :aria-label="t('Feld öffnen')">
+                    {{ t("Spielfeld") }} <ChevronDown :size="15" />
+                  </button>
                   <span
-                    ><small>Angriff</small
+                    ><small>{{ t("Angriff") }}</small
                     ><strong>{{ activeTeam }}</strong></span
                   >
                   <span class="fieldline-drive"
-                    ><small>Drive {{ state.drive }}</small
-                    >{{ currentDrive.length }} Plays ·
-                    {{ driveYards }} Yds</span
+                    ><small>{{ t("Drive") }} {{ state.drive }}</small
+                    >{{ currentDrive.length }} {{ t("Plays ·") }}
+                    {{ driveYards }} {{ t("Yds") }}</span
                   >
                 </div>
                 <FootballField
                   v-if="fieldOpen"
                   :ball="state.ball"
+                  :hash="state.hash"
                   :distance="state.distance"
                   :gain="
                     showYards &&
@@ -1454,25 +1492,19 @@ function advanceQuarter() {
                   :opponent="defenseTeam"
                   @spot="chooseSpot"
                 />
+                <OpponentDefense v-if="state.possession === 'home' && state.phase === 'scrimmage' && !state.ended"
+                  :draft="draft" :entries="playbook" @select="selectCall" />
               </section>
               <section class="panel capture-panel">
                 <div class="panel-heading">
-                  <h2>Spielzug erfassen</h2>
+                  <h2>{{ t("Spielzug erfassen") }}</h2>
                   <div class="capture-header-actions">
                     <button
-                      v-if="focusMode && state.phase === 'scrimmage'"
-                      class="subtle-button more-kinds"
-                      :aria-expanded="moreKinds"
-                      @click="moreKinds = !moreKinds"
-                    >
-                      <Plus :size="14" />
-                      {{ moreKinds ? "Weniger" : "Mehr" }}</button
-                    ><button
                       class="subtle-button"
-                      :disabled="!plays.length"
+                      :disabled="!plays.length && !game.canUndoControl.value"
                       @click="undoPlay"
                     >
-                      <RotateCcw :size="15" /> Rückgängig
+                      <RotateCcw :size="15" /> {{ t("Rückgängig") }}
                     </button>
                   </div>
                 </div>
@@ -1481,13 +1513,12 @@ function advanceQuarter() {
                   :class="{ 'without-yards': !showYards }"
                 >
                   <div class="fieldline-choices">
-                    <strong class="fieldline-label">Spielzug</strong>
+                    <strong class="fieldline-label">{{ t("Spielzug") }}</strong>
                     <div class="play-type-grid">
+                      <template v-for="kind in visibleKinds" :key="kind">
                       <button
-                        v-for="(kind, i) in visibleKinds"
-                        :key="kind"
-                        :class="{ selected: draft.kind === kind }"
-                        :aria-pressed="draft.kind === kind"
+                        :class="{ selected: selectedKind === kind }"
+                        :aria-pressed="selectedKind === kind"
                         @click="selectKind(kind)"
                       >
                         <component
@@ -1507,27 +1538,33 @@ function advanceQuarter() {
                                         : Target
                           "
                           :size="22"
-                        /><span>{{ labels[kind] }}</span
-                        ><small>{{ i + 1 }}</small>
+                        /><span>{{ t(kind === 'throwaway' ? 'Throwaway' : labels[kind]) }}</span
+                        ><small>{{ availableKinds.indexOf(kind) + 1 }}</small>
                       </button>
+                      <button v-if="kind === 'pass'" type="button" class="more-kinds" :aria-expanded="moreKinds" @click="moreKinds = !moreKinds">
+                        <Minus v-if="moreKinds" :size="18" /><Plus v-else :size="18" />{{ t(moreKinds ? "Weniger" : "Mehr") }}
+                      </button>
+                      </template>
                     </div>
                     <div class="capture-details">
                       <div class="input-section">
                         <label>{{
-                          draft.kind === "penalty"
-                            ? "STRAFE GEGEN"
-                            : [
-                                  "kneel",
-                                  "spike",
-                                  "grounding",
-                                  "wildsnap",
-                                ].includes(draft.kind)
-                              ? "ZUORDNUNG"
-                              : draft.kind === "run"
-                                ? "Ballträger"
-                                : draft.kind === "pass"
-                                  ? "Quarterback"
-                                  : "Spieler"
+                          t(
+                            draft.kind === "penalty"
+                              ? "STRAFE GEGEN"
+                              : [
+                                    "kneel",
+                                    "spike",
+                                    "grounding",
+                                    "wildsnap",
+                                  ].includes(draft.kind)
+                                ? "ZUORDNUNG"
+                                : draft.kind === "run"
+                                  ? "Ballträger"
+                                  : draft.kind === "pass"
+                                    ? "Quarterback"
+                                    : "Spieler",
+                          )
                         }}</label>
                         <div v-if="draft.kind === 'penalty'" class="segmented">
                           <button
@@ -1553,13 +1590,13 @@ function advanceQuarter() {
                           "
                           class="team-attribution"
                         >
-                          {{ activeTeam }} · Team-Statistik
+                          {{ activeTeam }} {{ t("· Team-Statistik") }}
                         </div>
                         <QuickPlayer
                           v-else
                           v-model="draft.player"
                           :players="offensePlayers"
-                          label="Spieler"
+                          :label="t('Spieler')"
                           :preferred="
                             ['pass', 'sack', 'two'].includes(draft.kind)
                               ? ['QB', 'RB', 'WR']
@@ -1574,8 +1611,8 @@ function advanceQuarter() {
                           "
                         />
                       </div>
-                      <div v-if="draft.kind === 'pass'" class="input-section">
-                        <label>Receiver</label
+                      <div v-if="draft.kind === 'pass' && !draft.throwaway" class="input-section">
+                        <label>{{ t("Receiver") }}</label
                         ><QuickPlayer
                           v-model="draft.target"
                           :players="offensePlayers"
@@ -1588,71 +1625,47 @@ function advanceQuarter() {
                   <div v-if="showYards" class="yard-entry">
                     <div class="yard-title">
                       <label>{{
-                        draft.kind === "penalty"
-                          ? "TATSÄCHLICHE STRAF-YARDS"
-                          : draft.kind === "punt"
-                            ? "PUNT-YARDS"
-                            : draft.kind === "fieldgoal"
-                              ? "KICK-DISTANZ"
-                              : "Raumgewinn"
+                        t(
+                          draft.kind === "penalty"
+                            ? "TATSÄCHLICHE STRAF-YARDS"
+                            : draft.kind === "punt"
+                              ? "PUNT-YARDS"
+                              : draft.kind === "fieldgoal"
+                                ? "KICK-DISTANZ"
+                                : "Raumgewinn",
+                        )
                       }}</label
-                      ><span>Yards</span>
+                      ><span>{{ t("Yards") }}</span>
                     </div>
                     <div class="yard-controls">
                       <button
                         class="square-button"
-                        aria-label="Ein Yard weniger"
-                        @click="draft.yards--"
+                        :aria-label="t('Ein Yard weniger')"
+                        @click="addYards(-1)"
                       >
                         <Minus :size="21" /></button
                       ><input
                         v-model.number="draft.yards"
                         type="number"
                         aria-label="Yards"
-                        min="-99"
-                        max="100"
+                        :min="kickDistance ? 0 : -state.ball"
+                        :max="kickDistance ? 110 : lossOnly ? 0 : 100 - state.ball"
                       /><button
                         class="square-button"
-                        aria-label="Ein Yard mehr"
-                        @click="draft.yards++"
+                        :aria-label="t('Ein Yard mehr')"
+                        @click="addYards(1)"
                       >
                         <Plus :size="21" />
                       </button>
                       <div class="quick-yards">
-                        <button
-                          v-for="n in draft.kind === 'sack'
-                            ? [-10, -5, -3, -1]
-                            : [0, 3, 5, 10]"
-                          :key="n"
-                          :class="{ selected: draft.yards === n }"
-                          :aria-pressed="draft.yards === n"
-                          @click="draft.yards = n"
-                        >
-                          {{ n > 0 ? "+" : "" }}{{ n }}
+                        <button v-for="n in yardSteps" :key="n" @click="addYards(n)">
+                          {{ n > 0 ? "+" : "−" }}{{ Math.abs(n) }}
                         </button>
                       </div>
                     </div>
                   </div>
                 </div>
                 <div class="fieldline-tools">
-                  <button
-                    v-if="['run', 'sack'].includes(draft.kind)"
-                    class="detail-toggle"
-                    :aria-expanded="outcomeOpen"
-                    @click="outcomeOpen = !outcomeOpen"
-                  >
-                    <ChevronDown :size="16" />{{
-                      draft.result === "normal"
-                        ? "Ergebnis"
-                        : resultOptions.find((o) => o[0] === draft.result)?.[1]
-                    }}<template
-                      v-if="
-                        draft.direction && draft.direction !== 'Nicht erfasst'
-                      "
-                    >
-                      · {{ draft.direction }}</template
-                    >
-                  </button>
                   <button
                     class="call-summary"
                     :aria-expanded="callOpen"
@@ -1667,31 +1680,6 @@ function advanceQuarter() {
                       >{{ callSummary }}</span
                     ><ChevronDown :size="16" />
                   </button>
-                  <button
-                    class="detail-toggle ruling-toggle"
-                    :aria-expanded="rulesOpen"
-                    @click="rulesOpen = !rulesOpen"
-                  >
-                    <Flag :size="17" /> Ruling
-                    <span>{{
-                      (draft.penalties?.length || 0) +
-                        (draft.returns?.length || 0) +
-                        (draft.laterals?.length || 0) || ""
-                    }}</span
-                    ><ChevronDown :size="16" />
-                  </button>
-                  <button
-                    class="detail-toggle"
-                    :aria-expanded="advanced"
-                    @click="advanced = !advanced"
-                  >
-                    <Plus v-if="!advanced" :size="16" /><Minus
-                      v-else
-                      :size="16"
-                    />
-                    Details <span>Defense · Uhr · Notiz</span
-                    ><ChevronDown :size="15" />
-                  </button>
                 </div>
                 <CallPicker
                   v-if="callOpen"
@@ -1701,28 +1689,45 @@ function advanceQuarter() {
                   @select="selectCall"
                   @done="callOpen = false"
                 />
-                <div
-                  v-if="outcomeOpen || !['run', 'sack'].includes(draft.kind)"
-                  class="fieldline-outcomes"
-                >
-                  <div v-if="resultOptions.length" class="result-options">
-                    <button
-                      v-for="option in resultOptions"
-                      :key="option[0]"
-                      :class="{ selected: draft.result === option[0] }"
-                      :aria-pressed="draft.result === option[0]"
-                      @click="draft.result = option[0] as PlayInput['result']"
-                    >
-                      <Check v-if="draft.result === option[0]" :size="14" />{{
-                        option[1]
-                      }}
+                <section class="fieldline-outcomes" aria-labelledby="play-results">
+                  <h3 id="play-results" class="fieldline-label">{{ t("Ergebnisse") }}</h3>
+                  <div class="result-options">
+                    <template v-for="option in resultOptions" :key="option[0]">
+                      <button type="button"
+                        :class="{ selected: draft.result === option[0] && !(touchdownGain && draft.kind === 'run') }"
+                        :aria-pressed="draft.result === option[0] && !(touchdownGain && draft.kind === 'run')"
+                        @click="selectResult(option[0] as PlayInput['result'])"
+                      >
+                        <Check v-if="draft.result === option[0] && !(touchdownGain && draft.kind === 'run')" :size="14" />{{ t(option[1] ?? "") }}
+                      </button>
+                      <button v-if="option[0] === 'normal' && draft.result === 'normal' && ['pass','run'].includes(draft.kind)"
+                        type="button" class="lateral-disclosure" :aria-label="t('Laterals bearbeiten')"
+                        :aria-expanded="lateralsOpen" @click="lateralsOpen = !lateralsOpen">
+                        <ChevronDown :size="16" /><span v-if="draft.laterals?.length">{{ draft.laterals.length }}</span>
+                      </button>
+                    </template>
+                    <button v-if="offensiveTouchdown || (returnKind && !draft.returns?.at(-1)?.fumbled) || kickRecovery" type="button"
+                      :class="{ selected: touchdownGain }" :aria-pressed="touchdownGain" @click="selectTouchdown()">
+                      <Check v-if="touchdownGain" :size="14" />Touchdown
+                    </button>
+                    <button type="button" :class="{ selected: draft.penalties?.length }" :aria-expanded="penaltiesOpen" @click="penaltiesOpen = !penaltiesOpen">
+                      <Flag :size="15" />{{ t("Strafe") }}<span v-if="draft.penalties?.length"> ({{ draft.penalties.length }})</span>
                     </button>
                   </div>
+                  <button v-if="touchdownGain && preview?.touchdown && preview.after.phase === 'try' && !preview.after.ended"
+                    type="button" class="subtle-button try-summary" @click="conversionOpen = true">
+                    {{ conversion ? (conversion.kind === 'pat' ? 'PAT' : t('2-Point')) + ' · ' + t(conversion.result === 'good' ? 'Good' : 'Nicht erfolgreich') : t('Try nach Touchdown') }}
+                    <ChevronRight :size="15" />
+                  </button>
+                  <ReturnTouchdownSpot v-if="returnSpotOpen" :initial-spot="draft.result === 'fumble' ? Math.min(99, Math.max(0, 100 - state.ball - draft.yards)) : 0"
+                    @confirm="selectTouchdown" @close="returnSpotOpen = false" />
+                  <TouchdownConversion v-if="conversionOpen" :choice="conversion" :two-only="(state.overtime?.round || 0) >= 2" @choose="selectConversion" @close="conversionOpen = false" />
+                  <PlayRuling live :penalties-open="penaltiesOpen" :laterals-open="lateralsOpen" :draft="draft" :state="state" :roster="roster" :home="club.short" :away="club.opponentShort" />
                   <div
                     v-if="draft.kind !== 'pass'"
                     class="input-section fieldline-direction"
                   >
-                    <label>Richtung</label>
+                    <label>{{ t("Richtung") }}</label>
                     <div class="segmented direction">
                       <button
                         v-for="direction in ['Links', 'Mitte', 'Rechts']"
@@ -1731,69 +1736,38 @@ function advanceQuarter() {
                         :aria-pressed="draft.direction === direction"
                         @click="draft.direction = direction"
                       >
-                        {{ direction }}
+                        {{ t(direction) }}
                       </button>
                     </div>
                   </div>
-                </div>
-                <div v-if="draft.kind === 'penalty'" class="penalty-options">
-                  <label
-                    >Auswirkung auf den Down<select v-model="draft.penaltyMode">
-                      <option value="repeat">Down wiederholen · No Play</option>
-                      <option value="first">Automatisches First Down</option>
-                      <option value="loss">Loss of Down</option>
-                    </select></label
-                  >
-                  <p>
-                    Standard: angenommene Strafe ohne Play. Weitere
-                    Entscheidungen unter „Ruling“.
-                  </p>
-                </div>
-                <div v-if="showReturn" class="input-section return-input">
-                  <label>BALLSPOT · EIGENE GOALLINE DES TEAMS MIT BALL</label
-                  ><input
-                    v-model.number="draft.returnSpot"
-                    @input="draft.kickSpotOverride = true"
-                    type="number"
-                    min="1"
-                    :max="
-                      draft.result === 'blocked' &&
-                      draft.recoveryTeam === state.possession
-                        ? 100
-                        : 99
-                    "
-                    aria-label="Ballspot nach Ballbesitzwechsel"
-                  /><small
-                    >25 = eigene 25 · 75 = gegnerische 25. Return-Yards unter
-                    „Ruling“ zuordnen.</small
-                  >
-                </div>
-                <div
-                  v-if="draft.result === 'faircatch'"
-                  class="return-input input-section"
-                >
-                  <label
-                    >Catch-Spot · eigene Goalline<input
-                      v-model.number="draft.fairCatchSpot"
-                      type="number"
-                      min="0"
-                      max="99"
-                  /></label>
-                </div>
+                </section>
+                <RuleChoice v-if="draft.kind === 'penalty'" v-model="draft.penaltyMode"
+                  :label="t('Auswirkung auf den Down')"
+                  :options="[['repeat', 'Down wiederholen · No Play'], ['first', 'Automatisches First Down'], ['loss', 'Loss of Down']]" />
+                <BallSpotInput v-if="showReturn" class="input-section return-input"
+                  :model-value="effectiveReturnSpot(draft, state)"
+                  :label="t('Ballspot nach Ballbesitzwechsel')"
+                  :max="draft.result === 'blocked' && draft.recoveryTeam === state.possession ? 100 : 99"
+                  @update:model-value="draft.returnSpot = $event; draft.kickSpotOverride = true"
+                />
+                <BallSpotInput v-if="draft.result === 'faircatch'" class="input-section return-input"
+                  v-model="draft.fairCatchSpot" :label="t('Catch-Spot')" :min="0" />
                 <div
                   v-if="['onside', 'blocked', 'muff'].includes(draft.result)"
                   class="ruling-grid return-input"
                 >
                   <label
-                    >Recovery<select v-model="draft.recoveryTeam">
-                      <option :value="undefined">Empfänger</option>
+                    >{{ t("Recovery")
+                    }}<select v-model="draft.recoveryTeam">
+                      <option :value="undefined">{{ t("Empfangendes Team") }}</option>
                       <option value="home">{{ club.short }}</option>
                       <option value="away">{{ club.opponentShort }}</option>
                     </select></label
                   >
                   <label v-if="draft.result === 'blocked'"
-                    >Block durch<select v-model="draft.blockedBy">
-                      <option value="">Offen</option>
+                    >{{ t("Block durch")
+                    }}<select v-model="draft.blockedBy">
+                      <option value="">{{ t("Offen") }}</option>
                       <option
                         v-for="p in defenders"
                         :key="p.number"
@@ -1804,164 +1778,15 @@ function advanceQuarter() {
                     </select></label
                   >
                 </div>
-                <PlayRuling
-                  v-if="rulesOpen"
-                  :draft="draft"
-                  :state="state"
-                  :roster="roster"
-                  :home="club.short"
-                  :away="club.opponentShort"
-                />
-                <div v-if="advanced" class="advanced-grid">
-                  <div class="hold-control">
-                    <button
-                      :class="{ holding: holdStart !== null }"
-                      @pointerdown.prevent="
-                        ($event.currentTarget as HTMLElement).setPointerCapture(
-                          $event.pointerId,
-                        );
-                        beginHold();
-                      "
-                      @pointerup="finishHold()"
-                      @pointercancel="finishHold(true)"
-                      @keydown.space.prevent="beginHold()"
-                      @keyup.space.prevent="finishHold()"
-                    >
-                      <Timer :size="20" />
-                      {{
-                        holdStart !== null
-                          ? heldSeconds + " s · loslassen"
-                          : "Playdauer halten"
-                      }}</button
-                    ><small>Zeitschätzung · keine offizielle Spieluhr</small>
-                  </div>
-                  <label
-                    >{{
-                      draft.timeEstimated ? "Geschätzte" : "Verstrichene"
-                    }}
-                    Spielzeit (Sek.)<input
-                      v-model.number="draft.elapsed"
-                      type="number"
-                      min="0"
-                      :max="state.clock" /></label
-                  ><label
-                    >Tackler · {{ defenseTeam
-                    }}<select v-model="draft.tackler">
-                      <option value="">Noch offen</option>
-                      <option
-                        v-for="p in defenders"
-                        :key="p.number"
-                        :value="p.number"
-                      >
-                        #{{ p.number }} {{ p.name }}
-                      </option>
-                    </select></label
-                  ><label
-                    >Assist · {{ defenseTeam
-                    }}<select v-model="draft.assist">
-                      <option value="">Keiner</option>
-                      <option
-                        v-for="p in defenders"
-                        :key="p.number"
-                        :value="p.number"
-                      >
-                        #{{ p.number }} {{ p.name }}
-                      </option>
-                    </select></label
-                  ><label v-if="draft.result === 'interception'"
-                    >Interception durch<select v-model="draft.interceptor">
-                      <option value="">Noch offen</option>
-                      <option
-                        v-for="p in defenders"
-                        :key="p.number"
-                        :value="p.number"
-                      >
-                        #{{ p.number }} {{ p.name }}
-                      </option>
-                    </select></label
-                  ><label v-if="draft.result === 'incomplete'"
-                    >Pass Breakup durch<select v-model="draft.breakup">
-                      <option value="">Nicht zugeordnet</option>
-                      <option
-                        v-for="p in defenders"
-                        :key="p.number"
-                        :value="p.number"
-                      >
-                        #{{ p.number }} {{ p.name }}
-                      </option>
-                    </select></label
-                  ><template
-                    v-if="['fumble', 'fumble-kept'].includes(draft.result)"
-                    ><label
-                      >Forced Fumble durch<select v-model="draft.forcedBy">
-                        <option value="">Noch offen</option>
-                        <option
-                          v-for="p in defenders"
-                          :key="p.number"
-                          :value="p.number"
-                        >
-                          #{{ p.number }} {{ p.name }}
-                        </option>
-                      </select></label
-                    ><label
-                      >Recovery durch<select v-model="draft.recoveredBy">
-                        <option value="">Noch offen</option>
-                        <option
-                          v-for="p in draft.result === 'fumble'
-                            ? defenders
-                            : offensePlayers"
-                          :key="p.number"
-                          :value="p.number"
-                        >
-                          #{{ p.number }} {{ p.name }}
-                        </option>
-                      </select></label
-                    ></template
-                  ><label v-if="draft.kind === 'pass'"
-                    >Air Yards<input
-                      v-model.number="draft.airYards"
-                      type="number" /></label
-                  ><label
-                    >QB Hurry<select v-model="draft.hurry">
-                      <option value="">Keiner</option>
-                      <option
-                        v-for="p in defenders"
-                        :key="p.number"
-                        :value="p.number"
-                      >
-                        #{{ p.number }} {{ p.name }}
-                      </option>
-                    </select></label
-                  ><label class="note-input"
-                    >Notiz<input
-                      v-model="draft.note"
-                      placeholder="z. B. Playcall, Coverage oder Strafe"
-                      maxlength="200"
-                  /></label>
-                </div>
-                <p v-if="error" role="alert" class="error-message">
-                  {{ error }}
-                </p>
-                <div class="save-play-row">
-                  <div>
-                    <span class="auto-label">Danach</span
-                    ><strong>{{ previewLabel }}</strong>
-                  </div>
-                  <button
-                    class="button primary save-play"
-                    :disabled="state.ended"
-                    @click="savePlay"
-                  >
-                    Speichern
-                    <ArrowRight :size="18" />
-                  </button>
-                </div>
+                <PlayActionBar :draft="draft" :preview="previewLabel" :clock="state.clock"
+                  :untimed="state.phase === 'try' || !!state.overtime" :ended="!!state.ended"
+                  :error="error" @save="savePlay" />
               </section>
             </div>
             <aside class="insights-column">
               <section class="panel live-stats">
                 <div class="panel-heading">
-                  <h2>Live Insights</h2>
+                  <h2>{{ t("Live Insights") }}</h2>
                   <span class="live-badge"
                     ><span class="tiny-dot"></span> LIVE</span
                   >
@@ -1969,30 +1794,36 @@ function advanceQuarter() {
                 <div class="stats-caption">
                   {{ activeTeam }}
                   <span>{{
-                    state.possession === "home"
-                      ? "OFFENSE"
-                      : "GEGNER · DEFENSE-VIEW"
+                    t(
+                      state.possession === "home"
+                        ? "OFFENSE"
+                        : "GEGNER · DEFENSE-VIEW",
+                    )
                   }}</span>
                 </div>
                 <div class="hero-stat">
                   <strong>{{ liveStats.yards }}</strong
                   ><span
                     >{{
-                      state.possession === "home"
-                        ? "Total Yards"
-                        : "Yards zugelassen"
-                    }}<small>{{ liveStats.plays }} erfasste Plays</small></span
+                      t(
+                        state.possession === "home"
+                          ? "Total Yards"
+                          : "Yards zugelassen",
+                      )
+                    }}<small
+                      >{{ liveStats.plays }} {{ t("erfasste Plays") }}</small
+                    ></span
                   ><TrendingUp :size="30" :stroke-width="1.4" />
                 </div>
                 <div class="split-stats">
                   <div>
-                    <span>Passing</span
+                    <span>{{ t("Passing") }}</span
                     ><strong
                       >{{ liveStats.passYards }}<small>YDS</small></strong
                     >
                   </div>
                   <div>
-                    <span>Rushing</span
+                    <span>{{ t("Rushing") }}</span
                     ><strong
                       >{{ liveStats.rushYards }}<small>YDS</small></strong
                     >
@@ -2000,7 +1831,7 @@ function advanceQuarter() {
                 </div>
                 <div class="stat-meter">
                   <div>
-                    <span>3rd Down</span
+                    <span>{{ t("3rd Down") }}</span
                     ><strong
                       >{{ liveStats.thirdMade }}/{{ liveStats.thirdAttempts }}
                       <small
@@ -2028,12 +1859,10 @@ function advanceQuarter() {
                   <div>
                     <span
                       >{{
-                        state.possession === "home"
-                          ? "Success Rate"
-                          : "Stop Rate"
+                        t(state.possession === "home" ? "Success Rate" : "Stop Rate")
                       }}
                       <button
-                        aria-label="Success Rate erklären"
+                        :aria-label="t('Success Rate erklären')"
                         @click="drawer = 'help'"
                       >
                         <CircleHelp :size="13" /></button></span
@@ -2056,23 +1885,23 @@ function advanceQuarter() {
                   </div>
                 </div>
                 <div class="insight-bottom">
-                  <span><Zap :size="16" /> Explosive Plays</span
+                  <span><Zap :size="16" /> {{ t("Explosive Plays") }}</span
                   ><strong>{{ liveStats.explosive }}</strong>
                 </div>
                 <button
                   class="full-width-button"
                   @click="navigate('dashboard')"
                 >
-                  Analyse <ArrowUpRight :size="17" />
+                  {{ t("Analyse") }} <ArrowUpRight :size="17" />
                 </button>
               </section>
               <section class="panel recent-panel">
                 <div class="panel-heading">
-                  <h2>Letzte Spielzüge</h2>
+                  <h2>{{ t("Letzte Spielzüge") }}</h2>
                   <span class="count-badge">{{ plays.length }}</span>
                 </div>
                 <div v-if="!plays.length" class="empty-state">
-                  Dein erster Spielzug startet hier.
+                  {{ t("Dein erster Spielzug startet hier.") }}
                 </div>
                 <div
                   v-for="p in [...plays].reverse().slice(0, 4)"
@@ -2087,10 +1916,10 @@ function advanceQuarter() {
                   </div>
                   <div>
                     <strong
-                      >{{ labels[p.kind] }}
-                      <span v-if="p.firstDown" class="first-down-tag"
-                        >1ST</span
-                      ></strong
+                      >{{ t(labels[p.kind]) }}
+                      <span v-if="p.firstDown" class="first-down-tag">{{
+                        t("1ST")
+                      }}</span></strong
                     >
                     <p>{{ playDescription(p) }}</p>
                     <small
@@ -2107,22 +1936,24 @@ function advanceQuarter() {
                       }}</small
                     >
                   </div>
-                  <b :class="{ negative: p.yards < 0 }"
-                    >{{ p.yards > 0 ? "+" : "" }}{{ p.yards
-                    }}<small>YDS</small></b
-                  >
+                  <b v-if="p.countsStats !== false || p.kind === 'penalty'" :class="{ negative: p.yards < 0 }">
+                    {{ p.yards > 0 ? "+" : "" }}{{ p.yards }}<small>YDS</small>
+                  </b>
                 </div>
                 <button class="full-width-button" @click="navigate('history')">
-                  Alle Spielzüge <ArrowRight :size="17" />
+                  {{ t("Alle Spielzüge") }} <ArrowRight :size="17" />
                 </button>
               </section>
               <div class="sideline-note">
                 <Shield :size="20" />
                 <div>
-                  <strong>Auch ohne Netz am Ball.</strong>
+                  <strong>{{ t("Auch ohne Netz am Ball.") }}</strong>
                   <p>
-                    Erfasste Plays bleiben auf diesem Gerät gespeichert.
-                    Regelmäßig exportieren.
+                    {{
+                      t(
+                        "Erfasste Plays bleiben auf diesem Gerät gespeichert. Regelmäßig exportieren.",
+                      )
+                    }}
                   </p>
                 </div>
               </div>
@@ -2138,13 +1969,13 @@ function advanceQuarter() {
                 :aria-pressed="analysisSide === 'offense'"
                 @click="analysisSide = 'offense'"
               >
-                Offense</button
+                {{ t("Offense") }}</button
               ><button
                 :class="{ selected: analysisSide === 'defense' }"
                 :aria-pressed="analysisSide === 'defense'"
                 @click="analysisSide = 'defense'"
               >
-                Defense
+                {{ t("Defense") }}
               </button>
             </div>
             <div class="segmented half-toggle">
@@ -2160,10 +1991,10 @@ function advanceQuarter() {
                 :aria-pressed="half === option.id"
                 @click="half = option.id"
               >
-                {{ option.label }}
+                {{ t(option.label) }}
               </button>
             </div>
-            <span>{{ analysisPlays.length }} Ereignisse</span>
+            <span>{{ analysisPlays.length }} {{ t("Ereignisse") }}</span>
           </div>
           <div class="metric-grid">
             <section
@@ -2175,13 +2006,18 @@ function advanceQuarter() {
                       : 'Yards zugelassen',
                   value: selectedStats.yards,
                   suffix: 'YDS',
-                  detail: `${selectedStats.plays} Plays · ${selectedStats.ypp} Yds / Play`,
+                  detail: t('{count} Plays · {average} Yds / Play', {
+                    count: selectedStats.plays,
+                    average: formatAverage(selectedStats.ypp),
+                  }),
                 },
                 {
                   name: 'Pass Completions',
                   value: `${selectedStats.completions}/${selectedStats.attempts}`,
                   suffix: '',
-                  detail: `${selectedStats.passYards} Passing Yards`,
+                  detail: t('{yards} Passing Yards', {
+                    yards: selectedStats.passYards,
+                  }),
                 },
                 {
                   name:
@@ -2204,18 +2040,18 @@ function advanceQuarter() {
               :key="m.name"
               class="panel metric"
             >
-              <span>{{ m.name }}</span
+              <span>{{ t(m.name) }}</span
               ><strong
                 >{{ m.value }}<small>{{ m.suffix }}</small></strong
               >
-              <p>{{ m.detail }}</p>
+              <p>{{ t(m.detail) }}</p>
             </section>
           </div>
           <div class="dashboard-columns">
             <section class="panel comparison-panel">
               <div class="panel-heading">
-                <h2>Teamvergleich</h2>
-                <span class="neutral-badge">{{ periodLabel }}</span>
+                <h2>{{ t("Teamvergleich") }}</h2>
+                <span class="neutral-badge">{{ t(periodLabel) }}</span>
               </div>
               <div class="comparison-teams">
                 <strong>{{ club.short }}</strong
@@ -2228,7 +2064,7 @@ function advanceQuarter() {
               >
                 <div>
                   <strong>{{ row.home }}</strong
-                  ><span>{{ row.label }}</span
+                  ><span>{{ t(row.label) }}</span
                   ><strong>{{ row.away }}</strong>
                 </div>
                 <div class="comparison-bars">
@@ -2243,7 +2079,7 @@ function advanceQuarter() {
             </section>
             <section class="panel efficiency-panel">
               <div class="panel-heading">
-                <h2>Situational Football</h2>
+                <h2>{{ t("Situational Football") }}</h2>
                 <Target :size="19" />
               </div>
               <div
@@ -2265,7 +2101,10 @@ function advanceQuarter() {
                     name: 'Strafen / Yards',
                     value: `${selectedStats.penaltyCount} / ${selectedStats.penaltyYards}`,
                   },
-                  { name: 'NCAA Pass Efficiency', value: selectedStats.rating },
+                  {
+                    name: 'NCAA Pass Efficiency',
+                    value: formatAverage(selectedStats.rating),
+                  },
                   {
                     name: 'Erfasste Possession-Zeit',
                     value: clockLabel(selectedStats.possession),
@@ -2282,13 +2121,13 @@ function advanceQuarter() {
                 :key="item.name"
                 class="efficiency-row"
               >
-                <span>{{ item.name }}</span
+                <span>{{ t(item.name) }}</span
                 ><strong>{{ item.value }}</strong>
               </div>
             </section>
           </div>
           <section class="panel special-teams">
-            <h2>Special Teams & Returns</h2>
+            <h2>{{ t("Special Teams & Returns") }}</h2>
             <div class="ruling-grid">
               <div
                 v-for="item in [
@@ -2296,7 +2135,7 @@ function advanceQuarter() {
                     'Punts / Yards',
                     `${selectedStats.punts} / ${selectedStats.puntYards}`,
                   ],
-                  ['Netto / Punt', selectedStats.puntNet],
+                  ['Netto / Punt', formatAverage(selectedStats.puntNet)],
                   ['Inside 20', selectedStats.inside20],
                   ['Touchbacks', selectedStats.touchbacks],
                   ['Punt Return Yds', selectedStats.puntReturnYards],
@@ -2307,19 +2146,19 @@ function advanceQuarter() {
                 ]"
                 :key="item[0]"
               >
-                <span>{{ item[0] }}</span
+                <span>{{ t(String(item[0])) }}</span
                 ><strong>{{ item[1] }}</strong>
               </div>
             </div>
           </section>
           <section v-if="returnCredits.length" class="panel special-teams">
-            <h2>Returner</h2>
+            <h2>{{ t("Returner") }}</h2>
             <div class="table-scroll">
               <table>
                 <thead>
                   <tr>
-                    <th>Spieler</th>
-                    <th>Typ</th>
+                    <th>{{ t("Spieler") }}</th>
+                    <th>{{ t("Typ") }}</th>
                     <th>RET</th>
                     <th>YDS</th>
                     <th>TD</th>
@@ -2343,24 +2182,30 @@ function advanceQuarter() {
           </section>
           <section class="panel halftime-panel">
             <div class="panel-heading">
-              <h2>Halftime Adjustments</h2>
-              <span class="neutral-badge">BEIDE HALBZEITEN IM VERGLEICH</span>
+              <h2>{{ t("Halftime Adjustments") }}</h2>
+              <span class="neutral-badge">{{
+                t("BEIDE HALBZEITEN IM VERGLEICH")
+              }}</span>
             </div>
             <div class="halftime-grid">
               <div v-for="entry in halftimeComparison" :key="entry.half">
                 <span>{{
-                  entry.half === "first" ? "1. Halbzeit" : "2. Halbzeit"
+                  t(entry.half === "first" ? "1. Halbzeit" : "2. Halbzeit")
                 }}</span
                 ><strong
-                  >{{ entry.stats.plays ? entry.stats.ypp : "—" }}
+                  >{{
+                    entry.stats.plays ? formatAverage(entry.stats.ypp) : "—"
+                  }}
                   <small>{{
-                    analysisSide === "offense"
-                      ? "Yds / Play"
-                      : "Yds zugelassen / Play"
+                    t(
+                      analysisSide === "offense"
+                        ? "Yds / Play"
+                        : "Yds zugelassen / Play",
+                    )
                   }}</small></strong
                 >
                 <p>
-                  {{ entry.stats.plays }} Plays ·
+                  {{ entry.stats.plays }} {{ t("Plays ·") }}
                   {{
                     entry.stats.plays
                       ? (analysisSide === "offense"
@@ -2375,42 +2220,46 @@ function advanceQuarter() {
           </section>
           <section class="panel breakdown-panel">
             <div class="panel-heading">
-              <h2>Playcall-Analyse</h2>
-              <span class="neutral-badge">{{ periodLabel }}</span>
+              <h2>{{ t("Playcall-Analyse") }}</h2>
+              <span class="neutral-badge">{{ t(periodLabel) }}</span>
             </div>
             <div class="breakdown-controls">
               <label
-                >Auswerten nach<select v-model="analysisCategory">
-                  <option value="formation">Formation</option>
-                  <option value="concept">Konzept</option>
-                  <option value="personnel">Personnel</option>
-                  <option value="coverage">Coverage</option>
-                  <option value="blitz">Blitz</option>
-                  <option value="alignment">Alignment</option>
-                  <option value="stunt">Stunt</option>
-                  <option value="motion">Motion</option>
-                  <option value="tag">Tag</option>
+                >{{ t("Auswerten nach")
+                }}<select v-model="analysisCategory">
+                  <option value="formation">{{ t("Formation") }}</option>
+                  <option value="concept">{{ t("Konzept") }}</option>
+                  <option value="personnel">{{ t("Personnel") }}</option>
+                  <option value="coverage">{{ t("Coverage") }}</option>
+                  <option value="blitz">{{ t("Blitz") }}</option>
+                  <option value="alignment">{{ t("Alignment") }}</option>
+                  <option value="stunt">{{ t("Stunt") }}</option>
+                  <option value="motion">{{ t("Motion") }}</option>
+                  <option value="tag">{{ t("Tag") }}</option>
                 </select></label
               ><label
-                >Begriff auswählen<select v-model="analysisTerm">
-                  <option value="all">Alle Begriffe</option>
-                  <option v-for="term in breakdownOptions" :key="term">
-                    {{ term }}
+                >{{ t("Begriff auswählen")
+                }}<select v-model="analysisTerm">
+                  <option value="all">{{ t("Alle Begriffe") }}</option>
+                  <option v-for="term in breakdownOptions" :key="term" :value="term">
+                    {{ term === "Nicht erfasst" ? t("Nicht erfasst") : term }}
                   </option>
                 </select></label
               ><label
-                >Down<select v-model="analysisDown">
-                  <option value="all">Alle Downs</option>
+                >{{ t("Down")
+                }}<select v-model="analysisDown">
+                  <option value="all">{{ t("Alle Downs") }}</option>
                   <option v-for="d in 4" :key="d" :value="String(d)">
-                    {{ d }}. Down
+                    {{ downLabel(d) }} {{ t("Down") }}
                   </option>
                 </select></label
               ><label
-                >Distanz<select v-model="analysisDistance">
-                  <option value="all">Alle Distanzen</option>
-                  <option value="short">Short · 1–3 Yds</option>
-                  <option value="medium">Medium · 4–6 Yds</option>
-                  <option value="long">Long · 7+ Yds</option>
+                >{{ t("Distanz")
+                }}<select v-model="analysisDistance">
+                  <option value="all">{{ t("Alle Distanzen") }}</option>
+                  <option value="short">{{ t("Short · 1–3 Yds") }}</option>
+                  <option value="medium">{{ t("Medium · 4–6 Yds") }}</option>
+                  <option value="long">{{ t("Long · 7+ Yds") }}</option>
                 </select></label
               >
             </div>
@@ -2420,21 +2269,27 @@ function advanceQuarter() {
                   <tr>
                     <th>CALL</th>
                     <th>PLAYS</th>
-                    <th>YDS / PLAY</th>
-                    <th>RUN %</th>
-                    <th>YDS / RUN</th>
-                    <th>YDS / PASS</th>
-                    <th>SUCCESS</th>
+                    <th>{{ t("YDS / PLAY") }}</th>
+                    <th>{{ t("RUN %") }}</th>
+                    <th>{{ t("YDS / RUN") }}</th>
+                    <th>{{ t("YDS / PASS") }}</th>
+                    <th>{{ t("SUCCESS") }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-for="row in breakdownRows" :key="row.name">
-                    <td>{{ row.name }}</td>
+                    <td>
+                      {{
+                        row.name === "Nicht erfasst"
+                          ? t("Nicht erfasst")
+                          : row.name
+                      }}
+                    </td>
                     <td>{{ row.plays }}</td>
-                    <td>{{ row.ypp }}</td>
+                    <td>{{ formatAverage(row.ypp) }}</td>
                     <td>{{ row.run }} %</td>
-                    <td>{{ row.runYpp }}</td>
-                    <td>{{ row.passYpp }}</td>
+                    <td>{{ formatAverage(row.runYpp) }}</td>
+                    <td>{{ formatAverage(row.passYpp) }}</td>
                     <td>
                       <div class="breakdown-success">
                         {{ row.success }} %
@@ -2447,31 +2302,38 @@ function advanceQuarter() {
                 </tbody>
               </table>
               <div v-if="!breakdownRows.length" class="empty-state">
-                Für diesen Abschnitt sind noch keine Plays erfasst.
+                {{ t("Für diesen Abschnitt sind noch keine Plays erfasst.") }}
               </div>
             </div>
           </section>
           <section class="panel tendencies-panel">
             <div class="panel-heading">
-              <h2>Richtung & Passing-Details</h2>
-              <span class="neutral-badge">COACHING</span>
+              <h2>{{ t("Richtung & Passing-Details") }}</h2>
+              <span class="neutral-badge">{{ t("COACHING") }}</span>
             </div>
             <div class="tendency-grid">
               <div v-for="row in tendencies" :key="row.direction">
-                <span>{{ row.direction }}</span
-                ><strong>{{ row.yards }} <small>Yds</small></strong>
-                <p>{{ row.count }} Plays · {{ row.success }} % Success</p>
+                <span>{{ t(row.direction) }}</span
+                ><strong
+                  >{{ row.yards }} <small>{{ t("Yds") }}</small></strong
+                >
+                <p>
+                  {{ row.count }} {{ t("Plays ·") }} {{ row.success }}
+                  {{ t("% Success") }}
+                </p>
                 <div class="meter-track">
                   <div :style="{ width: `${row.success}%` }"></div>
                 </div>
               </div>
               <div>
-                <span>Air Yards / YAC</span
+                <span>{{ t("Air Yards / YAC") }}</span
                 ><strong
                   >{{ advancedStats.airYards }} <small>/</small>
                   {{ advancedStats.yac }}</strong
                 >
-                <p>{{ advancedStats.airPlays }} vollständige Pass-Tags</p>
+                <p>
+                  {{ advancedStats.airPlays }} {{ t("vollständige Pass-Tags") }}
+                </p>
               </div>
             </div>
           </section>
@@ -2480,16 +2342,16 @@ function advanceQuarter() {
             class="panel defense-credits"
           >
             <div class="panel-heading">
-              <h2>Defense Credits · {{ club.short }}</h2>
-              <span class="neutral-badge">{{ periodLabel }}</span>
+              <h2>{{ t("Defense Credits ·") }} {{ club.short }}</h2>
+              <span class="neutral-badge">{{ t(periodLabel) }}</span>
             </div>
             <div class="table-scroll">
               <table>
                 <thead>
                   <tr>
-                    <th>SPIELER</th>
+                    <th>{{ t("SPIELER") }}</th>
                     <th>SOLO</th>
-                    <th>ASSISTS</th>
+                    <th>{{ t("ASSISTS") }}</th>
                     <th>SACKS</th>
                     <th>TFL</th>
                     <th>INT</th>
@@ -2521,7 +2383,7 @@ function advanceQuarter() {
           <section class="panel">
             <div class="panel-heading">
               <h2>
-                Player Box Score
+                {{ t("Player Box Score") }}
                 <span class="neutral-badge">{{
                   statsTeam === "home" ? club.short : club.opponentShort
                 }}</span>
@@ -2534,15 +2396,15 @@ function advanceQuarter() {
               <table>
                 <thead>
                   <tr>
-                    <th>Spieler</th>
+                    <th>{{ t("Spieler") }}</th>
                     <th>POS</th>
-                    <th>PASS C/A</th>
-                    <th>PASS YDS</th>
-                    <th>RUSH ATT</th>
-                    <th>RUSH YDS</th>
+                    <th>{{ t("PASS C/A") }}</th>
+                    <th>{{ t("PASS YDS") }}</th>
+                    <th>{{ t("RUSH ATT") }}</th>
+                    <th>{{ t("RUSH YDS") }}</th>
                     <th>REC</th>
-                    <th>REC YDS</th>
-                    <th>SOLO / AST</th>
+                    <th>{{ t("REC YDS") }}</th>
+                    <th>{{ t("SOLO / AST") }}</th>
                     <th>SACKS</th>
                   </tr>
                 </thead>
@@ -2566,8 +2428,11 @@ function advanceQuarter() {
               </table>
             </div>
             <p class="table-note">
-              Team-Kneels und Spikes fließen ausschließlich in Teamwerte ein.
-              Unbekannte Spieler bleiben bis zur Zuordnung offen.
+              {{
+                t(
+                  "Team-Kneels und Spikes fließen ausschließlich in Teamwerte ein. Unbekannte Spieler bleiben bis zur Zuordnung offen.",
+                )
+              }}
             </p>
           </section>
         </template>
@@ -2576,14 +2441,15 @@ function advanceQuarter() {
           ><section class="panel history-panel">
             <div class="panel-heading">
               <h2>
-                Play-by-Play <span class="count-badge">{{ plays.length }}</span>
+                {{ t("Play-by-Play") }}
+                <span class="count-badge">{{ logEntries.length }}</span>
               </h2>
               <button
                 class="button light"
-                :disabled="!plays.length"
+                :disabled="!plays.length && !game.canUndoControl.value"
                 @click="undoPlay"
               >
-                <RotateCcw :size="16" /> Zurücknehmen
+                <RotateCcw :size="16" /> {{ t("Zurücknehmen") }}
               </button>
             </div>
             <div class="history-filters">
@@ -2593,80 +2459,98 @@ function advanceQuarter() {
                   { id: 'home', name: club.short },
                   { id: 'away', name: club.opponentShort },
                   { id: 'scoring', name: 'Scores' },
+                  { id: 'timeouts', name: 'Timeouts' },
                 ]"
                 :key="f.id"
                 :class="{ selected: historyFilter === f.id }"
                 :aria-pressed="historyFilter === f.id"
                 @click="historyFilter = f.id"
               >
-                {{ f.name }}
+                {{ f.id === "all" || f.id === "scoring" ? t(f.name) : f.name }}
               </button>
             </div>
             <div class="table-scroll">
               <table>
                 <thead>
                   <tr>
-                    <th>Q / ZEIT</th>
+                    <th>{{ t("Q / ZEIT") }}</th>
                     <th>TEAM</th>
-                    <th>SITUATION</th>
-                    <th>SPIELZUG</th>
+                    <th>{{ t("SITUATION") }}</th>
+                    <th>{{ t("SPIELZUG") }}</th>
                     <th>YARDS</th>
-                    <th>ERGEBNIS</th>
-                    <th>REVIEW</th>
+                    <th>{{ t("ERGEBNIS") }}</th>
+                    <th>{{ t("REVIEW") }}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="p in filteredPlays" :key="p.id">
+                  <template v-for="entry in filteredLog" :key="entry.id">
+                    <tr v-if="entry.type === 'timeout'">
+                      <td>{{ entry.before.overtime ? 'OT' + entry.before.overtime.round : 'Q' + entry.before.quarter }}
+                        <strong>{{ clockLabel(entry.before.clock) }}</strong></td>
+                      <td>{{ entry.team === "home" ? club.short : club.opponentShort }}</td>
+                      <td>{{ downLabel(entry.before.down) }} &amp; {{ entry.before.distance }}</td>
+                      <td><strong>Timeout</strong></td>
+                      <td>—</td>
+                      <td>{{ t("Verbleibend: {count}", { count: entry.remaining }) }}</td>
+                      <td>—</td>
+                    </tr>
+                  <tr v-else>
                     <td>
                       {{
-                        p.before.overtime
-                          ? `OT${p.before.overtime.round}`
-                          : `Q${p.before.quarter}`
+                        entry.play.before.overtime
+                          ? `OT${entry.play.before.overtime.round}`
+                          : `Q${entry.play.before.quarter}`
                       }}
-                      <strong>{{ clockLabel(p.before.clock) }}</strong>
+                      <strong>{{ clockLabel(entry.play.before.clock) }}</strong>
                     </td>
                     <td>
                       {{
-                        p.before.possession === "home"
+                        entry.play.before.possession === "home"
                           ? club.short
                           : club.opponentShort
                       }}
                     </td>
                     <td>
-                      {{ p.before.down }}. & {{ p.before.distance
+                      {{ downLabel(entry.play.before.down) }} & {{ entry.play.before.distance
                       }}<small class="table-secondary">{{
-                        spotLabel(p.before.ball)
+                        spotLabel(entry.play.before.ball)
                       }}</small>
                     </td>
                     <td>
-                      <strong>{{ labels[p.kind] }}</strong
+                      <strong>{{ t(labels[entry.play.kind]) }}</strong
                       ><small class="table-secondary">{{
-                        playDescription(p)
+                        playDescription(entry.play)
                       }}</small
-                      ><small v-if="p.note" class="table-secondary">{{
-                        p.note
+                      ><small v-if="describeCall(entry.play, 'offense')" class="table-secondary">
+                        {{ t("Offense-Spielzug") }} · {{ describeCall(entry.play, "offense") }}
+                      </small><small v-if="describeCall(entry.play, 'defense')" class="table-secondary">
+                        {{ t(entry.play.before.possession === "home" ? "Gegnerische Defense" : "Defense-Spielzug") }} · {{ describeCall(entry.play, "defense") }}
+                      </small><small v-if="entry.play.note" class="table-secondary">{{
+                        entry.play.note
                       }}</small>
                     </td>
                     <td class="yard-cell">
-                      {{ p.yards > 0 ? "+" : "" }}{{ p.yards }}
+                      {{ entry.play.countsStats === false && entry.play.kind !== 'penalty' ? "—" : (entry.play.yards > 0 ? "+" : "") + entry.play.yards }}
                     </td>
                     <td>
                       <span
                         :class="{
                           'outcome-tag':
-                            p.touchdown || p.firstDown || p.turnover,
+                            entry.play.touchdown || entry.play.firstDown || entry.play.turnover,
                         }"
                         >{{
-                          p.touchdown
+                          entry.play.countsStats === false
+                            ? t("Kein Spielzug")
+                            : entry.play.touchdown
                             ? "Touchdown"
-                            : p.safety
+                            : entry.play.safety
                               ? "Safety"
-                              : p.turnover
+                              : entry.play.turnover
                                 ? "Turnover"
-                                : p.firstDown
+                                : entry.play.firstDown
                                   ? "First Down"
-                                  : p.result === "incomplete"
-                                    ? "Incomplete"
+                                  : entry.play.result === "incomplete"
+                                    ? t("Incomplete")
                                     : "—"
                         }}</span
                       >
@@ -2675,18 +2559,19 @@ function advanceQuarter() {
                       <button
                         class="button light"
                         @click="
-                          reviewing = p;
+                          reviewing = entry.play;
                           reviewError = '';
                         "
                       >
-                        Prüfen
+                        {{ t("Prüfen") }}
                       </button>
                     </td>
                   </tr>
+                  </template>
                 </tbody>
               </table>
-              <div v-if="!filteredPlays.length" class="empty-state">
-                Keine Spielzüge für diesen Filter.
+              <div v-if="!filteredLog.length" class="empty-state">
+                {{ t("Keine Spielzüge für diesen Filter.") }}
               </div>
             </div>
           </section></template
@@ -2694,7 +2579,7 @@ function advanceQuarter() {
         <template v-else-if="page === 'roster'"
           ><section class="panel roster-panel">
             <div class="panel-heading">
-              <h2>Gameday Roster</h2>
+              <h2>{{ t("Gameday Roster") }}</h2>
               <button
                 class="button primary"
                 @click="
@@ -2709,20 +2594,23 @@ function advanceQuarter() {
                   showPlayerForm = !showPlayerForm;
                 "
               >
-                <Plus :size="18" /> Spieler
+                <Plus :size="18" /> {{ t("Spieler") }}
               </button>
             </div>
             <div v-if="showPlayerForm" class="player-form">
               <label
-                >Nummer<input
+                >{{ t("Nummer")
+                }}<input
                   v-model="newPlayer.number"
                   :disabled="!!editingPlayer"
                   inputmode="numeric"
                   maxlength="2" /></label
               ><label
-                >Name<input v-model="newPlayer.name" maxlength="60" /></label
+                >{{ t("Name")
+                }}<input v-model="newPlayer.name" maxlength="60" /></label
               ><label
-                >Position<select v-model="newPlayer.position">
+                >{{ t("Position")
+                }}<select v-model="newPlayer.position">
                   <option
                     v-for="pos in [
                       'QB',
@@ -2743,15 +2631,13 @@ function advanceQuarter() {
                   </option>
                 </select></label
               ><label
-                >Team<select
-                  v-model="newPlayer.team"
-                  :disabled="!!editingPlayer"
-                >
+                >{{ t("Team")
+                }}<select v-model="newPlayer.team" :disabled="!!editingPlayer">
                   <option value="home">{{ club.short }}</option>
                   <option value="away">{{ club.opponentShort }}</option>
                 </select></label
               ><button class="button primary" @click="addPlayer">
-                Speichern
+                {{ t("Speichern") }}
               </button>
               <button
                 class="button light"
@@ -2760,7 +2646,7 @@ function advanceQuarter() {
                   rosterError = '';
                 "
               >
-                Abbrechen
+                {{ t("Abbrechen") }}
               </button>
             </div>
             <p
@@ -2768,24 +2654,23 @@ function advanceQuarter() {
               class="error-message"
               role="alert"
             >
-              {{ rosterError }}
+              {{ t(rosterError) }}
             </p>
             <div class="roster-teams">
               <div v-for="team in ['home', 'away'] as const" :key="team">
                 <h3>
                   {{ team === "home" ? club.name : club.opponent }}
-                  <span
-                    >{{
-                      roster.filter((p) => p.team === team).length
-                    }}
-                    Spieler</span
-                  >
+                  <span>{{
+                    rosterCount(roster.filter((p) => p.team === team).length)
+                  }}</span>
                 </h3>
                 <div
                   v-if="!roster.some((p) => p.team === team)"
                   class="empty-state"
                 >
-                  Noch keine Spieler. Über „Spieler“ den Kader ergänzen.
+                  {{
+                    t("Noch keine Spieler. Über „Spieler“ den Kader ergänzen.")
+                  }}
                 </div>
                 <div
                   v-for="p in roster.filter((p) => p.team === team)"
@@ -2799,7 +2684,7 @@ function advanceQuarter() {
                   </div>
                   <button
                     class="icon-button"
-                    :aria-label="p.name + ' bearbeiten'"
+                    :aria-label="t('{name} bearbeiten', { name: p.name })"
                     @click="editPlayer(p)"
                   >
                     <Pencil :size="16" />
@@ -2811,14 +2696,14 @@ function advanceQuarter() {
         <footer class="workspace-footer">
           <span
             ><span class="footer-mark">MIDFIELD</span>
-            <span class="muted-dot">/</span> Every play counts.</span
-          ><span>Auf diesem Gerät gespeichert · Ohne Cloud</span>
+            <span class="muted-dot">/</span> {{ t("Every play counts.") }}</span
+          ><span>{{ t("Auf diesem Gerät gespeichert · Ohne Cloud") }}</span>
         </footer>
       </main>
     </div>
     <Transition name="toast"
       ><div v-if="toast" class="toast-message" role="status">
-        <Check :size="18" />{{ toast }}
+        <Check :size="18" />{{ t(toast) }}
       </div></Transition
     >
     <div
@@ -2834,27 +2719,27 @@ function advanceQuarter() {
         role="dialog"
         aria-modal="true"
         :aria-label="
-          drawer === 'settings'
-            ? 'Club Einstellungen'
-            : drawer === 'help'
-              ? 'Kurzanleitung'
-              : 'Spielzeit'
+          t(
+            drawer === 'settings'
+              ? 'Club Einstellungen'
+              : 'Kurzanleitung',
+          )
         "
         tabindex="-1"
       >
         <div class="drawer-heading">
           <h2>
             {{
-              drawer === "settings"
-                ? "Dein Club. Deine Farben."
-                : drawer === "help"
-                  ? "Schneller am nächsten Play."
-                  : "Spielzeit & Quarter"
+              t(
+                drawer === "settings"
+                  ? "Dein Club. Deine Farben."
+                  : "Schneller am nächsten Play.",
+              )
             }}
           </h2>
           <button
             class="icon-button"
-            aria-label="Schließen"
+            :aria-label="t('Schließen')"
             @click="drawer = null"
           >
             <X :size="22" />
@@ -2862,38 +2747,52 @@ function advanceQuarter() {
         </div>
         <template v-if="drawer === 'settings'"
           ><p>
-            Ein Workspace in euren drei Hauptfarben. Änderungen werden sofort
-            auf diesem Gerät gespeichert.
+            {{
+              t(
+                "Ein Workspace in euren drei Hauptfarben. Änderungen werden sofort auf diesem Gerät gespeichert.",
+              )
+            }}
           </p>
           <label class="logo-upload"
-            >Clublogo (JPEG/PNG, max. 2 MB)<input
+            >{{ t("Clublogo (JPEG/PNG, max. 2 MB)")
+            }}<input
               type="file"
               accept="image/jpeg,image/png"
               @change="uploadLogo" /><img
               v-if="club.logo"
               :src="club.logo"
-              alt="Aktuelles Clublogo" /></label
+              :alt="t('Aktuelles Clublogo')" /></label
           ><button
             v-if="club.logo"
             class="button light"
             @click="club.logo = ''"
           >
-            Logo entfernen</button
-          ><label>Clubname<input v-model="club.name" maxlength="40" /></label
-          ><label>Kürzel<input v-model="club.short" maxlength="4" /></label>
+            {{ t("Logo entfernen") }}</button
+          ><label
+            >{{ t("Clubname")
+            }}<input v-model="club.name" maxlength="40" /></label
+          ><label
+            >{{ t("Kürzel") }}<input v-model="club.short" maxlength="4"
+          /></label>
           <section class="drawer-section">
-            <h3>Auf dem Tablet</h3>
+            <h3>{{ t("Auf dem Tablet") }}</h3>
             <p>
-              {{ offline.label.value }}. Einmal online laden, bis „Offline
-              bereit“ erscheint. Safari: Teilen → Zum Home-Bildschirm. Chrome:
-              Menü → App installieren.
+              {{ t(offline.label.value)
+              }}{{
+                t(
+                  ". Einmal online laden, bis „Offline bereit“ erscheint. Safari: Teilen → Zum Home-Bildschirm. Chrome: Menü → App installieren.",
+                )
+              }}
             </p>
             <p>
-              Updates werden erst nach Schließen aller App-Fenster aktiv.
-              Alternativ hier laden; der Entwurf bleibt erhalten.
+              {{
+                t(
+                  "Updates werden erst nach Schließen aller App-Fenster aktiv. Alternativ hier laden; der Entwurf bleibt erhalten.",
+                )
+              }}
             </p>
             <button class="button light" @click="drawer = 'help'">
-              <CircleHelp :size="17" /> Anleitung
+              <CircleHelp :size="17" /> {{ t("Anleitung") }}
             </button>
             <button
               v-if="offline.update.value"
@@ -2901,7 +2800,7 @@ function advanceQuarter() {
               :disabled="offline.busy.value"
               @click="offline.activate"
             >
-              Update laden
+              {{ t("Update laden") }}
             </button>
           </section>
           <div class="color-settings">
@@ -2927,19 +2826,19 @@ function advanceQuarter() {
               ><input
                 v-model="club[color.key]"
                 type="color"
-                :aria-label="color.name + 'farbe'" /><strong>{{
-                color.name
+                :aria-label="t(color.name + 'farbe')" /><strong>{{
+                t(color.name)
               }}</strong
-              ><span>{{ color.description }}</span
+              ><span>{{ t(color.description) }}</span
               ><input
                 class="hex-input"
                 :value="club[color.key]"
-                :aria-label="color.name + 'farbe als Hexcode'"
+                :aria-label="t(color.name + 'farbe als Hexcode')"
                 maxlength="7"
                 @change="setHex(color.key, $event)"
             /></label>
           </div>
-          <span class="eyebrow preset-label">FARBVORLAGEN</span>
+          <span class="eyebrow preset-label">{{ t("FARBVORLAGEN") }}</span>
           <div class="theme-presets">
             <button
               @click="
@@ -2958,7 +2857,7 @@ function advanceQuarter() {
               "
             >
               <i style="background: #801f2b"></i
-              ><i style="background: #f3c569"></i> Red zone</button
+              ><i style="background: #f3c569"></i> {{ t("Red zone") }}</button
             ><button
               @click="
                 club.primary = '#16365d';
@@ -2967,67 +2866,80 @@ function advanceQuarter() {
               "
             >
               <i style="background: #16365d"></i
-              ><i style="background: #8ed9f2"></i> Away blue
+              ><i style="background: #8ed9f2"></i> {{ t("Away blue") }}
             </button>
           </div>
-          <label>Gegner<input v-model="club.opponent" maxlength="40" /></label
+          <label
+            >{{ t("Gegner")
+            }}<input v-model="club.opponent" maxlength="40" /></label
           ><label
-            >Gegner-Kürzel<input v-model="club.opponentShort" maxlength="4"
+            >{{ t("Gegner-Kürzel")
+            }}<input v-model="club.opponentShort" maxlength="4"
           /></label>
           <div class="drawer-section">
-            <h3>Spielregeln</h3>
+            <h3>{{ t("Spielregeln") }}</h3>
             <label
-              >Quarterlänge<select v-model.number="settings.quarterMinutes">
-                <option :value="8">8 Minuten</option>
-                <option :value="10">10 Minuten</option>
-                <option :value="12">12 Minuten</option>
-                <option :value="15">15 Minuten (NCAA)</option>
+              >{{ t("Quarterlänge")
+              }}<select v-model.number="settings.quarterMinutes">
+                <option :value="8">{{ t("8 Minuten") }}</option>
+                <option :value="10">{{ t("10 Minuten") }}</option>
+                <option :value="12">{{ t("12 Minuten") }}</option>
+                <option :value="15">{{ t("15 Minuten (NCAA)") }}</option>
               </select></label
             ><label
-              >Play-Clock-Vorgabe<select v-model.number="settings.playClock">
-                <option :value="25">25 Sekunden</option>
-                <option :value="40">40 Sekunden</option>
+              >{{ t("Play-Clock-Vorgabe")
+              }}<select v-model.number="settings.playClock">
+                <option :value="25">{{ t("25 Sekunden") }}</option>
+                <option :value="40">{{ t("40 Sekunden") }}</option>
               </select></label
             >
             <p>
-              Quarterlänge gilt ab dem nächsten Quarter oder neuen Spiel. Die
-              Play Clock ist eine Vorgabe, kein automatisch laufender Timer.
+              {{
+                t(
+                  "Die Quarterlänge gilt ab dem nächsten Quarter. Die Play Clock verwendet vor jedem Play die Vorgabe. Die aktuelle Zeit lässt sich im Scoreboard anpassen.",
+                )
+              }}
             </p>
           </div>
           <div class="drawer-section">
-            <h3>Spiel sichern</h3>
+            <h3>{{ t("Spiel sichern") }}</h3>
             <p>
-              CSV für die Analyse, JSON als vollständige Sicherung. Die
-              Speicherung ist lokal; ein weiterer Tab desselben Browsers erhält
-              Änderungen live.
+              {{
+                t(
+                  "CSV für die Analyse, JSON als vollständige Sicherung. Die Speicherung ist lokal; ein weiterer Tab desselben Browsers erhält Änderungen live.",
+                )
+              }}
             </p>
             <div class="drawer-actions">
               <button class="button light" @click="exportFile('csv')">
                 <ArrowDownToLine :size="17" /> CSV</button
               ><button class="button light" @click="exportFile('json')">
-                Sicherung
+                {{ t("Sicherung") }}
               </button>
             </div>
           </div>
           <div class="drawer-section backup-section">
-            <h3>Sicherung laden</h3>
+            <h3>{{ t("Sicherung laden") }}</h3>
             <p>
-              JSON-Datei prüfen und anschließend übernehmen. Der aktuelle Stand
-              bleibt als vorherige Sicherung auf diesem Gerät.
+              {{
+                t(
+                  "JSON-Datei prüfen und anschließend übernehmen. Der aktuelle Stand bleibt als vorherige Sicherung auf diesem Gerät.",
+                )
+              }}
             </p>
             <input
               ref="importInput"
               class="visually-hidden"
               type="file"
               accept=".json,application/json"
-              aria-label="MIDFIELD-Sicherung auswählen"
+              :aria-label="t('MIDFIELD-Sicherung auswählen')"
               @change="readBackup"
             />
             <button class="button light" @click="importInput?.click()">
-              <ArrowDownToLine :size="17" />Datei wählen
+              <ArrowDownToLine :size="17" />{{ t("Datei wählen") }}
             </button>
             <p v-if="backupError" role="alert" class="error-message">
-              {{ backupError }}
+              {{ t(backupError) }}
             </p>
             <div v-if="backupPreview" class="backup-preview">
               <strong
@@ -3035,19 +2947,21 @@ function advanceQuarter() {
                 {{ backupPreview.club.opponentShort }}</strong
               >
               <p>
-                {{ backupPreview.plays.length }} Plays ·
-                {{ backupPreview.roster.length }} Spieler{{
-                  backupPreview.isDemo ? " · Demo" : ""
-                }}
+                {{ backupPreview.plays.length }} {{ t("Plays ·") }}
+                {{ rosterCount(backupPreview.roster.length)
+                }}{{ backupPreview.isDemo ? " · Demo" : "" }}
               </p>
               <small>{{ backupFile }}</small>
               <p>
-                Ersetzt das aktuelle Spiel, Kader, Playbook und
-                Club-Einstellungen.
+                {{
+                  t(
+                    "Ersetzt das aktuelle Spiel, Kader, Playbook und Club-Einstellungen.",
+                  )
+                }}
               </p>
               <div class="drawer-actions">
                 <button class="button primary" @click="restoreBackup">
-                  Übernehmen</button
+                  {{ t("Übernehmen") }}</button
                 ><button
                   class="button light"
                   @click="
@@ -3055,7 +2969,7 @@ function advanceQuarter() {
                     backupText = '';
                   "
                 >
-                  Abbrechen
+                  {{ t("Abbrechen") }}
                 </button>
               </div>
             </div>
@@ -3069,7 +2983,7 @@ function advanceQuarter() {
                 )
               "
             >
-              Vorherigen Stand sichern
+              {{ t("Vorherigen Stand sichern") }}
             </button>
             <button
               v-if="game.recoveryData.value"
@@ -3081,53 +2995,65 @@ function advanceQuarter() {
                 )
               "
             >
-              Originaldaten sichern
+              {{ t("Originaldaten sichern") }}
             </button>
           </div>
           <div class="drawer-section">
-            <h3>Demospiel</h3>
+            <h3>{{ t("Demospiel") }}</h3>
             <p>
-              Beispielspiel mit vorbereiteten Plays für Training und
-              Präsentationen. Der aktuelle Stand wird zuvor lokal gesichert.
+              {{
+                t(
+                  "Beispielspiel mit vorbereiteten Plays für Training und Präsentationen. Der aktuelle Stand wird zuvor lokal gesichert.",
+                )
+              }}
             </p>
             <button
               v-if="!demoConfirm"
               class="button light"
               @click="demoConfirm = true"
             >
-              Demo laden
+              {{ t("Demo laden") }}
             </button>
             <div v-else class="backup-preview">
-              <p>Das aktuelle Spiel durch Beispieldaten ersetzen?</p>
+              <p>{{ t("Das aktuelle Spiel durch Beispieldaten ersetzen?") }}</p>
               <div class="drawer-actions">
                 <button class="button primary" @click="newMatch(true)">
-                  Demo starten</button
+                  {{ t("Demo starten") }}</button
                 ><button class="button light" @click="demoConfirm = false">
-                  Abbrechen
+                  {{ t("Abbrechen") }}
                 </button>
               </div>
             </div>
           </div>
           <div class="drawer-section">
-            <h3>Neues Spiel</h3>
+            <h3>{{ t("Neues Spiel") }}</h3>
             <p>
-              Start bei 0:0 · 1. Quarter · eigene 25. Club und Kader bleiben
-              erhalten.
+              {{
+                t(
+                  "Kickoff an der eigenen 35 im ersten Quarter. Das kickende Team lässt sich in der Spielsituation wählen.",
+                )
+              }}
             </p>
             <button
               v-if="!resetConfirm"
               class="button light"
               @click="resetConfirm = true"
             >
-              Neues Spiel
+              {{ t("Neues Spiel") }}
             </button>
             <div v-else>
-              <p>Aktuelle Plays werden ersetzt. Vorher bei Bedarf Sicherung.</p>
+              <p>
+                {{
+                  t(
+                    "Aktuelle Plays werden ersetzt. Vorher bei Bedarf Sicherung.",
+                  )
+                }}
+              </p>
               <div class="drawer-actions">
                 <button class="button primary" @click="newMatch()">
-                  Neu starten</button
+                  {{ t("Neu starten") }}</button
                 ><button class="button light" @click="resetConfirm = false">
-                  Abbrechen
+                  {{ t("Abbrechen") }}
                 </button>
               </div>
             </div>
@@ -3137,234 +3063,74 @@ function advanceQuarter() {
           ><div class="help-step">
             <b>01</b>
             <div>
-              <h3>Spielzug wählen</h3>
+              <h3>{{ t("Spielzug wählen") }}</h3>
               <p>
-                Lauf oder Pass, Spieler auswählen. Der Quarterback bleibt beim
-                Pass vorausgewählt.
+                {{
+                  t(
+                    "Lauf oder Pass, Spieler auswählen. Der Quarterback bleibt beim Pass vorausgewählt.",
+                  )
+                }}
               </p>
             </div>
           </div>
           <div class="help-step">
             <b>02</b>
             <div>
-              <h3>Ergebnis antippen</h3>
+              <h3>{{ t("Ergebnis antippen") }}</h3>
               <p>
-                Yards über die großen Tasten oder den Endpunkt auf dem Feld
-                erfassen. Incomplete, Turnover und Strafen haben eigene
-                Optionen.
+                {{
+                  t(
+                    "Yards über die großen Tasten oder den Endpunkt auf dem Feld erfassen. Incomplete, Turnover und Strafen haben eigene Optionen.",
+                  )
+                }}
               </p>
             </div>
           </div>
           <div class="help-step">
             <b>03</b>
             <div>
-              <h3>Speichern. Weiter geht’s.</h3>
+              <h3>{{ t("Speichern. Weiter geht’s.") }}</h3>
               <p>
-                Down, Distanz, Score und Auswertungen ändern sich sofort. Ein
-                Touchdown führt zur Conversion, danach zum Kickoff.
+                {{
+                  t(
+                    "Down, Distanz, Score und Auswertungen ändern sich sofort. Ein Touchdown führt zur Conversion, danach zum Kickoff.",
+                  )
+                }}
               </p>
             </div>
           </div>
           <div class="drawer-section">
-            <h3>Was wird automatisch berechnet?</h3>
+            <h3>{{ t("Was wird automatisch berechnet?") }}</h3>
             <p>
-              Passing, Rushing, First Downs, Conversions, Red-Zone-Scoring und
-              NCAA Pass Efficiency aus deinen Plays. Sacks zählen zu Rushing;
-              Kneel und Spike zum Team.
-            </p>
-            <h3>Coaching-Metriken</h3>
-            <p>
-              Success Rate: mindestens 50 % der Distanz beim 1. Down, 70 % beim
-              2. und 100 % beim 3./4. Down. Explosive Play: Run ≥ 10, Pass ≥ 20
-              Yards. Das sind hier festgelegte Coaching-Definitionen.
-            </p>
-            <h3>Ehrliche Daten</h3>
-            <p>
-              Die Uhr läuft bewusst nicht automatisch. Erfasse die Stadionzeit
-              über den Spielzeit-Button oder die verstrichenen Sekunden im Play.
-              Ohne diese Eingabe ist die Possession-Zeit unvollständig.
-            </p>
-            <p>
-              Dies ist ein lokaler Prototyp, kein offizielles
-              NCAA-Scoring-System. Komplexe Strafen, Return-Statistiken,
-              Overtime und geräteübergreifende Synchronisierung sind noch offen.
-            </p>
-          </div></template
-        >
-        <template v-else
-          ><div class="situation-form">
-            <label
-              >{{ club.short }} Punkte<input
-                v-model.number="situation.home"
-                type="number"
-                min="0" /></label
-            ><label
-              >{{ club.opponentShort }} Punkte<input
-                v-model.number="situation.away"
-                type="number"
-                min="0" /></label
-            ><label
-              >Quarter<select
-                v-model.number="situation.quarter"
-                :disabled="!!state.overtime"
-              >
-                <option v-if="state.overtime" :value="state.quarter">
-                  OT {{ state.overtime.round }}
-                </option>
-                <option v-for="q in 4" :key="q" :value="q">
-                  Quarter {{ q }}
-                </option>
-              </select></label
-            ><label
-              >Spieluhr<input
-                v-model="situationClock"
-                placeholder="MM:SS" /></label
-            ><label
-              >Down<input
-                v-model.number="situation.down"
-                type="number"
-                min="1"
-                max="4" /></label
-            ><label
-              >Distanz<input
-                v-model.number="situation.distance"
-                type="number"
-                min="1"
-                :max="100 - situation.ball" /></label
-            ><label
-              >Ballbesitz<select v-model="situation.possession">
-                <option value="home">{{ club.short }}</option>
-                <option value="away">{{ club.opponentShort }}</option>
-              </select></label
-            ><label
-              >Phase<select v-model="situation.phase">
-                <option value="scrimmage">Scrimmage</option>
-                <option value="try">Conversion</option>
-                <option value="kickoff">Kickoff</option>
-              </select></label
-            ><label class="full-span"
-              >Ballspot: {{ spotLabel(situation.ball)
-              }}<input
-                v-model.number="situation.ball"
-                aria-label="Ballspot korrigieren"
-                type="range"
-                min="1"
-                max="99"
-            /></label>
-          </div>
-          <button class="button primary" @click="saveSituation">
-            Übernehmen
-          </button>
-          <p class="manual-note">
-            Manuelle Korrekturen werden separat protokolliert.
-            Spielerstatistiken bleiben unverändert.
-          </p>
-          <div class="drawer-section"><h3>Zeit für den nächsten Play</h3></div>
-          <p>
-            Die Stadionuhr ist maßgeblich. Die Zeitdifferenz wird beim nächsten
-            gespeicherten Play verbucht.
-          </p>
-          <label
-            >Uhrzeit nach diesem Play<input
-              v-model="clockInput"
-              placeholder="MM:SS"
-              inputmode="numeric" /></label
-          ><button class="button primary" @click="setClock">Zeit setzen</button>
-          <div class="drawer-section overtime-controls">
-            <button
-              v-if="game.canUndoControl.value"
-              class="button light"
-              @click="runAction(() => game.undoControl())"
-            >
-              Korrektur zurück
-            </button>
-            <h3>
               {{
-                state.ended
-                  ? "Final"
-                  : state.overtime
-                    ? `Overtime ${state.overtime.round}`
-                    : "Spielkontrolle"
+                t(
+                  "Passing, Rushing, First Downs, Conversions, Red-Zone-Scoring und NCAA Pass Efficiency aus deinen Plays. Sacks zählen zu Rushing; Kneel und Spike zum Team.",
+                )
               }}
-            </h3>
-            <p v-if="state.overtime">
-              {{
-                state.overtime.round < 3
-                  ? "Serie ab OPP 25. Ab OT2 nur 2-Point-Try."
-                  : "Abwechselnd 2-Point-Trys ab OPP 3."
-              }}
-              Ohne Spieluhr.
             </p>
-            <label v-if="state.overtime && !state.ended"
-              >Nächste OT · erster Ball<select
-                :value="state.overtime.nextFirst || other(state.overtime.first)"
-                @change="
-                  game.nextOvertimeFirst(
-                    ($event.target as HTMLSelectElement).value as Team,
-                  )
-                "
-              >
-                <option value="home">{{ club.short }}</option>
-                <option value="away">{{ club.opponentShort }}</option>
-              </select></label
-            >
-            <div class="ruling-grid">
-              <button
-                class="button light"
-                :disabled="state.ended || !(state.timeouts?.home ?? 3)"
-                @click="runAction(() => game.timeout('home'))"
-              >
-                {{ club.short }} · TO {{ state.timeouts?.home ?? 3 }}</button
-              ><button
-                class="button light"
-                :disabled="state.ended || !(state.timeouts?.away ?? 3)"
-                @click="runAction(() => game.timeout('away'))"
-              >
-                {{ club.opponentShort }} · TO {{ state.timeouts?.away ?? 3 }}
-              </button>
-            </div>
-            <template
-              v-if="state.quarter === 4 && state.clock === 0 && !state.ended"
-            >
-              <label v-if="state.home === state.away"
-                >OT · erster Ball<select v-model="otFirst">
-                  <option value="home">{{ club.short }}</option>
-                  <option value="away">{{ club.opponentShort }}</option>
-                </select></label
-              >
-              <button
-                v-if="state.home === state.away"
-                class="button primary"
-                @click="runAction(() => game.overtime(otFirst))"
-              >
-                OT starten
-              </button>
-              <button
-                v-else
-                class="button primary"
-                @click="runAction(() => game.endGame())"
-              >
-                Abpfiff
-              </button>
-            </template>
-            <p v-if="error" role="alert" class="error-message">{{ error }}</p>
-          </div>
-          <div
-            v-if="!state.overtime && !state.ended && state.quarter < 4"
-            class="drawer-section"
-          >
-            <h3>Quarter wechseln</h3>
+            <h3>{{ t("Coaching-Metriken") }}</h3>
             <p>
-              Bei 00:00 das nächste Quarter starten. Die Spielsituation bleibt
-              erhalten.
+              {{
+                t(
+                  "Success Rate: mindestens 50 % der Distanz beim 1. Down, 70 % beim 2. und 100 % beim 3./4. Down. Explosive Play: Run ≥ 10, Pass ≥ 20 Yards. Das sind hier festgelegte Coaching-Definitionen.",
+                )
+              }}
             </p>
-            <button
-              class="button light"
-              :disabled="state.clock !== 0 || state.quarter >= 4"
-              @click="advanceQuarter"
-            >
-              Q{{ state.quarter + 1 }} starten
-            </button>
+            <h3>{{ t("Ehrliche Daten") }}</h3>
+            <p>
+              {{
+                t(
+                  "Tippe auf die Uhr im Scoreboard, um die Stadionzeit einzutragen. Für die Zeit in Ballbesitz zählt die erfasste Dauer der Plays.",
+                )
+              }}
+            </p>
+            <p>
+              {{
+                t(
+                  "Dies ist ein lokaler Prototyp für die NCAA-orientierte Erfassung. Bei besonderen Spielsituationen gilt die Entscheidung der Officials.",
+                )
+              }}
+            </p>
           </div></template
         >
       </section>

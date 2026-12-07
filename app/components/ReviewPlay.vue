@@ -1,14 +1,20 @@
 <script setup lang="ts">
 import { X } from "@lucide/vue";
 import {
-  blankInput,
+  editableInput,
+  clearReturnDetails,
+  effectiveReturnSpot,
+  needsReturnSpot,
   labels,
+  captureKinds,
+  type CaptureKind,
   applyPlay,
   spotLabel,
   type Kind,
   type Play,
   type PlayInput,
 } from "#shared/game";
+const { t } = useMidfieldI18n();
 const props = defineProps<{
   play: Play;
   roster: { number: string; name: string; team: string }[];
@@ -19,10 +25,7 @@ const emit = defineEmits<{
   close: [];
   save: [input: PlayInput, reason: string];
 }>();
-const draft = reactive<PlayInput>({
-  ...blankInput(),
-  ...JSON.parse(JSON.stringify(props.play)),
-});
+const draft = reactive<PlayInput>(editableInput(props.play));
 const reason = ref("");
 const dialog = ref<HTMLDialogElement>();
 const titleId = useId();
@@ -86,34 +89,33 @@ const resultsByKind: Partial<Record<Kind, PlayInput["result"][]>> = {
     "offensive-safety-one",
   ],
 };
-const results = computed<PlayInput["result"][]>(
-  () => resultsByKind[draft.kind] || ["normal"],
-);
-const availableKinds = computed<Kind[]>(() => {
-  const state = props.play.before;
-  if (state.phase === "try")
-    return state.overtime && state.overtime.round >= 2
-      ? ["two", "penalty"]
-      : ["pat", "two", "penalty"];
-  if (state.phase === "kickoff") return ["kickoff", "penalty"];
-  return [
-    "run",
-    "pass",
-    "sack",
-    "kneel",
-    "spike",
-    "grounding",
-    "wildsnap",
-    "punt",
-    "fieldgoal",
-    "penalty",
-  ];
+const results = computed<PlayInput["result"][]>(() => {
+  if (draft.throwaway) return ["incomplete"];
+  const options = resultsByKind[draft.kind] ?? ["normal"];
+  return options.filter((result) => result !== "fumble-touchback" || props.play.result === result);
 });
-const hasReturnSpot = computed(
-  () =>
-    ["interception", "fumble"].includes(draft.result) ||
-    ["punt", "fieldgoal", "kickoff"].includes(draft.kind),
-);
+const availableKinds = computed(() => {
+  const options = captureKinds(props.play.before);
+  if (!options.includes(props.play.kind)) options.push(props.play.kind);
+  return options;
+});
+const selectedKind = computed<CaptureKind>({
+  get: () => draft.throwaway ? "throwaway" : draft.kind,
+  set(kind) {
+    const wasThrowaway = draft.throwaway;
+    draft.throwaway = kind === "throwaway";
+    draft.kind = kind === "throwaway" ? "pass" : kind;
+    if (kind === "throwaway") {
+      draft.result = "incomplete";
+      draft.yards = 0;
+      draft.airYards = null;
+      draft.target = "";
+      draft.laterals = [];
+    } else if (wasThrowaway || !results.value.includes(draft.result)) {
+      draft.result = results.value[0]!;
+    }
+  },
+});
 const validation = computed(() => {
   try {
     applyPlay(props.play.before, draft, props.play.id);
@@ -128,6 +130,10 @@ watch(
     if (!results.value.includes(draft.result)) draft.result = results.value[0]!;
   },
 );
+watch(() => [draft.kind, draft.result], () => {
+  clearReturnDetails(draft);
+  if (draft.kind !== "pass" || draft.result !== "incomplete") draft.throwaway = false;
+});
 function save() {
   if (!reason.value.trim() || validation.value) return;
   emit("save", draft, reason.value.trim());
@@ -144,41 +150,55 @@ onBeforeUnmount(() => dialog.value?.close());
     @cancel.prevent="emit('close')"
   >
     <div class="review-head">
-      <h2 :id="titleId">Play prüfen</h2>
-      <button aria-label="Review schließen" @click="emit('close')">
+      <h2 :id="titleId">{{ t("Play prüfen") }}</h2>
+      <button :aria-label="t('Review schließen')" @click="emit('close')">
         <X />
       </button>
     </div>
     <p :id="`${titleId}-description`">
-      {{ play.before.down }}. &amp; {{ play.before.distance }} ·
-      {{ spotLabel(play.before.ball) }}. Folgeplays werden neu berechnet.
-      Ungültige Folgen blockieren das Speichern.
+      {{
+        t("{down}. & {distance}", {
+          down: play.before.down,
+          distance: play.before.distance,
+        })
+      }}
+      · {{ spotLabel(play.before.ball) }}.
+      {{
+        t(
+          "Folgeplays werden neu berechnet. Ungültige Folgen blockieren das Speichern.",
+        )
+      }}
     </p>
     <div class="ruling-grid">
       <label
-        >Play<select v-model="draft.kind" autofocus>
+        >{{ t("Play")
+        }}<select v-model="selectedKind" autofocus>
           <option v-for="kind in availableKinds" :key="kind" :value="kind">
-            {{ labels[kind] }}
+            {{ t(kind === "throwaway" ? "Throwaway" : labels[kind]) }}
           </option>
         </select></label
       >
       <label>Yards<input v-model.number="draft.yards" type="number" /></label>
       <label
-        >Ergebnis<select v-model="draft.result">
+        >{{ t("Ergebnis")
+        }}<select v-model="draft.result">
           <option v-for="r in results" :key="r" :value="r">
             {{
-              r === "normal"
-                ? draft.kind === "pass"
-                  ? "Complete"
-                  : "Down"
-                : resultLabels[r]
+              t(
+                r === "normal"
+                  ? draft.kind === "pass"
+                    ? "Complete"
+                    : "Ballträger gestoppt"
+                  : resultLabels[r],
+              )
             }}
           </option>
         </select></label
       >
       <label
-        >Spieler<select v-model="draft.player">
-          <option value="">Offen</option>
+        >{{ t("Spieler")
+        }}<select v-model="draft.player">
+          <option value="">{{ t("Offen") }}</option>
           <option
             v-for="p in roster.filter((p) => p.team === play.before.possession)"
             :key="p.number"
@@ -188,9 +208,12 @@ onBeforeUnmount(() => dialog.value?.close());
           </option>
         </select></label
       >
-      <label v-if="draft.kind === 'pass'"
+      <label v-if="draft.kind === 'pass' && draft.result === 'incomplete'" class="check-label">
+        <input v-model="draft.throwaway" type="checkbox" />Throwaway
+      </label>
+      <label v-if="draft.kind === 'pass' && !draft.throwaway"
         >Receiver<select v-model="draft.target">
-          <option value="">Offen</option>
+          <option value="">{{ t("Offen") }}</option>
           <option
             v-for="p in roster.filter((p) => p.team === play.before.possession)"
             :key="p.number"
@@ -200,29 +223,13 @@ onBeforeUnmount(() => dialog.value?.close());
           </option>
         </select></label
       >
-      <label v-if="hasReturnSpot"
-        >Folgespot<input
-          v-model.number="draft.returnSpot"
-          @input="draft.kickSpotOverride = true"
-          type="number"
-          min="1"
-          :max="
-            draft.result === 'blocked' &&
-            draft.recoveryTeam === play.before.possession
-              ? 100
-              : 99
-          "
-      /></label>
-      <label v-if="draft.result === 'faircatch'"
-        >Catch-Spot<input
-          v-model.number="draft.fairCatchSpot"
-          type="number"
-          min="0"
-          max="99"
-      /></label>
+      <BallSpotInput v-if="needsReturnSpot(draft)" :model-value="effectiveReturnSpot(draft, play.before)" :label="t('Folgespot')"
+        :max="draft.result === 'blocked' && draft.recoveryTeam === play.before.possession ? 100 : 99"
+        @update:model-value="draft.returnSpot = $event; draft.kickSpotOverride = true" />
+      <BallSpotInput v-if="draft.result === 'faircatch'" v-model="draft.fairCatchSpot" :label="t('Catch-Spot')" :min="0" />
       <label v-if="['blocked', 'muff', 'onside'].includes(draft.result)"
         >Recovery<select v-model="draft.recoveryTeam">
-          <option :value="undefined">Empfänger</option>
+          <option :value="undefined">{{ t("Empfangendes Team") }}</option>
           <option value="home">{{ home }}</option>
           <option value="away">{{ away }}</option>
         </select></label
@@ -236,22 +243,26 @@ onBeforeUnmount(() => dialog.value?.close());
       :away="away"
     />
     <label
-      >Grund · erforderlich<input
+      >{{ t("Grund · erforderlich")
+      }}<input
         v-model="reason"
-        placeholder="Korrektur nach Review"
+        :placeholder="t('Korrektur nach Review')"
         maxlength="200"
         @keydown.enter.prevent="save"
     /></label>
-    <p v-if="validation" class="error-message" role="alert">{{ validation }}</p>
+    <p v-if="validation" class="error-message" role="alert">
+      {{ t(validation) }}
+    </p>
     <slot />
     <div class="review-actions">
-      <button class="button light" @click="emit('close')">Abbrechen</button
+      <button class="button light" @click="emit('close')">
+        {{ t("Abbrechen") }}</button
       ><button
         class="button primary"
         :disabled="!reason.trim() || !!validation"
         @click="save"
       >
-        Korrigieren
+        {{ t("Korrigieren") }}
       </button>
     </div>
   </dialog>

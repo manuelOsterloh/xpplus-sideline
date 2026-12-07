@@ -295,3 +295,42 @@
   font: 700 19px/1 var(--sport-type);
   letter-spacing: -0.5px;
 }
+
+/* A native selector stays reachable while capturing a play, including offline. */
+.app-shell .topbar select.language-switch {
+  width: auto;
+  min-width: 58px;
+  min-height: 44px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background-color: var(--surface);
+  color: var(--ink);
+  font:
+    700 14px/1.2 "DM Sans",
+    sans-serif;
+  cursor: pointer;
+}
+@media (min-width: 900px) and (max-width: 1040px) {
+  .app-shell .topbar .tab-dock button {
+    padding-inline: 7px;
+  }
+  .app-shell .topbar .breadcrumb {
+    gap: 6px;
+  }
+}
+@media (max-width: 420px) {
+  .app-shell .topbar,
+  .app-shell .topbar-right,
+  .app-shell .topbar .breadcrumb {
+    gap: 4px;
+  }
+  .app-shell .topbar .offline-state {
+    max-width: 62px;
+  }
+}
+@media (max-width: 370px) {
+  .app-shell .topbar { padding-inline: 6px; }
+  .app-shell .app-wordmark::before { display: none; }
+  .app-shell .topbar .breadcrumb > .demo-pill { font-size: 9px; }
+}

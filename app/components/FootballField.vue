@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ArrowRight } from "@lucide/vue";
 import { spotLabel } from "#shared/game";
+const { t } = useMidfieldI18n();
 const props = defineProps<{
   ball: number;
+  hash?: "left" | "middle" | "right";
   distance: number;
   team: string;
   opponent: string;
@@ -12,12 +14,12 @@ const emit = defineEmits<{ spot: [number] }>();
 const end = computed(() => Math.min(100, Math.max(0, props.ball + props.gain)));
 const endpoint = computed(() =>
   end.value === 100
-    ? "Gegnerische Goalline"
+    ? t("Gegnerische Goalline")
     : end.value === 0
-      ? "Eigene Goalline"
+      ? t("Eigene Goalline")
       : spotLabel(end.value),
 );
-function choose(event: MouseEvent) {
+function choose(event: PointerEvent) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
   emit(
     "spot",
@@ -32,8 +34,10 @@ function choose(event: MouseEvent) {
 </script>
 <template>
   <div class="field-topline">
-    <span><span class="tiny-dot"></span> {{ team }} IN BALLBESITZ</span
-    ><span>ANGRIFFSRICHTUNG <ArrowRight :size="15" /></span>
+    <span
+      ><span class="tiny-dot"></span>
+      {{ t("{team} IN BALLBESITZ", { team }) }}</span
+    ><span>{{ t("ANGRIFFSRICHTUNG") }} <ArrowRight :size="15" /></span>
   </div>
   <div class="football-field">
     <div class="endzone">
@@ -43,9 +47,14 @@ function choose(event: MouseEvent) {
       class="playing-field"
       role="slider"
       tabindex="0"
-      aria-label="Spielzug-Endpunkt in Yards ab eigener Goalline"
+      :aria-label="t('Spielzug-Endpunkt in Yards ab eigener Goalline')"
       :aria-valuenow="end"
-      :aria-valuetext="`${endpoint}, ${gain > 0 ? '+' : ''}${gain} Yards`"
+      :aria-valuetext="
+        t('{spot}, {gain} Yards', {
+          spot: endpoint,
+          gain: (gain > 0 ? '+' : '') + gain,
+        })
+      "
       :aria-valuemin="0"
       :aria-valuemax="100"
       aria-orientation="horizontal"
@@ -57,7 +66,23 @@ function choose(event: MouseEvent) {
       @keydown.end.prevent="emit('spot', 100)"
       @keydown.page-up.prevent="emit('spot', Math.min(100, end + 10))"
       @keydown.page-down.prevent="emit('spot', Math.max(0, end - 10))"
-      @click="choose"
+      style="touch-action: pan-y"
+      @pointerdown="
+        ($event.currentTarget as HTMLElement).setPointerCapture(
+          $event.pointerId,
+        );
+        choose($event);
+      "
+      @pointermove="
+        ($event.currentTarget as HTMLElement).hasPointerCapture(
+          $event.pointerId,
+        ) && choose($event)
+      "
+      @pointerup="
+        ($event.currentTarget as HTMLElement).releasePointerCapture(
+          $event.pointerId,
+        )
+      "
     >
       <div
         v-for="n in 9"
@@ -75,7 +100,13 @@ function choose(event: MouseEvent) {
         :style="{ left: `${Math.min(100, ball + distance)}%` }"
       ></div>
       <div class="scrimmage-line" :style="{ left: `${ball}%` }">
-        <span class="ball-marker">◆</span>
+        <span
+          class="ball-marker"
+          :style="{
+            top: hash === 'left' ? '36%' : hash === 'right' ? '68%' : '50%',
+          }"
+          >◆</span
+        >
       </div>
       <div
         v-if="gain !== 0"
@@ -96,8 +127,12 @@ function choose(event: MouseEvent) {
     </div>
   </div>
   <div class="field-legend">
-    <span><i class="line-key"></i> Ball auf {{ spotLabel(ball) }}</span
-    ><span><i class="line-key first"></i> First-down-Linie</span
-    ><span class="field-hint">Endpunkt antippen → Yards übernehmen</span>
+    <span
+      ><i class="line-key"></i>
+      {{ t("Ball auf {spot}", { spot: spotLabel(ball) }) }}</span
+    ><span><i class="line-key first"></i> {{ t("First-down-Linie") }}</span
+    ><span class="field-hint">{{
+      t("Endpunkt antippen → Yards übernehmen")
+    }}</span>
   </div>
 </template>

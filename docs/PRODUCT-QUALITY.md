@@ -23,7 +23,7 @@ Die Regeln UX, NAT, PER und PRV aus unviber dienten als Prüfraster. Datenverlus
 | Oberfläche | Berücksichtigte Zustände / Varianten |
 | --- | --- |
 | Spiel | Demo, bestehendes Spiel, Einstieg in Erfassung, Offense/Defense und Setup-Aktionen |
-| Erfassen | Lauf/Pass, direkte Spielerwahl, weitere Playtypen, Feld, Playcall, Details/Ruling, Fehler, Undo, Final und OT-Kontext |
+| Erfassen | Lauf/Pass, direkte Spielerwahl, weitere Playtypen, Feld, Playcall, Ergebnisse, Strafen, Notiz, Zeitmessung, Undo, Final und OT-Kontext |
 | Analyse | Offense/Defense, Halbzeiten/OT, Team-/Spieler-/Special-Teams-Werte, Halftime und leere Abschnitte |
 | Verlauf / Review | Filter, leerer Verlauf, frühere Korrektur, Begründung, ungültige Folgezustände |
 | Kader / Playbook | Anlegen, Bearbeiten, Validierung, leere Kategorien und ausgewählte Begriffe |

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ChevronDown, ChevronRight } from "@lucide/vue";
 import { clockLabel, spotLabel, type State } from "#shared/game";
+const { t } = useMidfieldI18n();
 
 const props = defineProps<{
   state: State;
+  expanded: "field" | "score" | "clock" | "controls" | null;
   club: {
     name: string;
     short: string;
@@ -12,7 +14,24 @@ const props = defineProps<{
     opponentShort: string;
   };
 }>();
-const emit = defineEmits<{ settings: []; situation: [] }>();
+const emit = defineEmits<{
+  settings: [];
+  situation: [section: "score" | "clock"];
+  spot: [value: number];
+}>();
+const previewBall = ref<number | null>(null);
+const ball = computed(() => previewBall.value ?? props.state.ball);
+const hashHeight = computed(() =>
+  props.state.hash === "left"
+    ? "36%"
+    : props.state.hash === "right"
+      ? "68%"
+      : "50%",
+);
+function placeBall(event: Event) {
+  emit("spot", Number((event.target as HTMLInputElement).value));
+  previewBall.value = null;
+}
 
 const offense = computed(() =>
   props.state.possession === "home"
@@ -26,15 +45,17 @@ const period = computed(() =>
 );
 const time = computed(() => {
   if (props.state.ended) return "FINAL";
-  if (props.state.overtime) return `Serie ${props.state.overtime.series}/2`;
-  if (props.state.untimed) return "Ohne Uhr";
+  if (props.state.overtime)
+    return t("Serie {series}/2", { series: props.state.overtime.series });
+  if (props.state.untimed) return t("Ohne Uhr");
   return clockLabel(props.state.clock);
 });
 const possessionText = computed(() => {
-  if (props.state.ended) return "Spiel beendet";
-  if (props.state.phase === "kickoff") return `${offense.value} kickt`;
+  if (props.state.ended) return t("Spiel beendet");
+  if (props.state.phase === "kickoff")
+    return t("{team} kickt", { team: offense.value });
   if (props.state.phase === "try") return `${offense.value} · Conversion`;
-  return `${offense.value} am Ball`;
+  return t("{team} am Ball", { team: offense.value });
 });
 
 // The game engine measures spots from the team in possession's own goal line.
@@ -44,83 +65,80 @@ const lineToGain = computed(() => {
   if (phase !== "scrimmage" || ended) return null;
   return goalToGo ? 100 : Math.min(100, ball + distance);
 });
-const fieldWindow = computed(() => {
-  const ball = props.state.ball;
-  const gain = (lineToGain.value ?? ball) - ball;
-  const width = Math.min(100, Math.max(48, gain + 12));
-  const start = Math.min(
-    100 - width,
-    Math.max(0, ball - Math.min(21, width - gain - 5)),
-  );
-  return { start, width };
-});
-const marks = computed(() => {
-  const { start, width } = fieldWindow.value;
-  return Array.from(
-    { length: Math.floor(start + width) - Math.ceil(start) + 1 },
-    (_, i) => Math.ceil(start) + i,
-  );
-});
+const marks = Array.from({ length: 101 }, (_, yard) => yard);
 function position(yard: number) {
-  return 3 + ((yard - fieldWindow.value.start) / fieldWindow.value.width) * 94;
+  return 3 + yard * 0.94;
 }
 const fieldDescription = computed(() => {
   if (props.state.ended)
-    return "Letzte Feldposition: " + spotLabel(props.state.ball);
+    return t("Letzte Feldposition: {spot}", {
+      spot: spotLabel(props.state.ball),
+    });
   const first = lineToGain.value;
   return [
-    offense.value + " spielt nach rechts",
-    "Ball auf " + spotLabel(props.state.ball),
+    t("{team} spielt nach rechts", { team: offense.value }),
+    t("Ball auf {spot}", { spot: spotLabel(props.state.ball) }),
     first === null
       ? ""
       : first === 100
-        ? "Ziel: gegnerische Goalline"
-        : "First Down auf " + spotLabel(first),
+        ? t("Ziel: gegnerische Goalline")
+        : t("First Down auf {spot}", { spot: spotLabel(first) }),
   ]
     .filter(Boolean)
     .join(". ");
 });
 </script>
 <template>
-  <section class="fl-score" aria-label="Spielstand">
+  <section class="fl-score" :aria-label="t('Spielstand')">
     <div class="fl-match">
       <div class="fl-matchup">
         <img v-if="club.logo" :src="club.logo" alt="" />
-        <span>{{ club.name }} gegen {{ club.opponent }}</span>
+        <span>{{
+          t("{home} gegen {away}", { home: club.name, away: club.opponent })
+        }}</span>
       </div>
       <div class="fl-points">
         <button
           class="fl-team"
-          :aria-label="club.name + ' · Club bearbeiten'"
+          :aria-label="t('{club} · Club bearbeiten', { club: club.name })"
           @click="emit('settings')"
         >
           {{ club.short }}
         </button>
         <button
           class="fl-value"
-          aria-label="Heimspielstand bearbeiten"
-          @click="emit('situation')"
+          :aria-label="t('Heimspielstand bearbeiten')"
+          :aria-expanded="expanded === 'score'"
+          aria-controls="inline-situation"
+          @click="emit('situation', 'score')"
         >
           {{ state.home }}
         </button>
         <span class="fl-colon" aria-hidden="true">:</span>
         <button
           class="fl-value"
-          aria-label="Gastspielstand bearbeiten"
-          @click="emit('situation')"
+          :aria-label="t('Gastspielstand bearbeiten')"
+          :aria-expanded="expanded === 'score'"
+          aria-controls="inline-situation"
+          @click="emit('situation', 'score')"
         >
           {{ state.away }}
         </button>
         <button
           class="fl-team"
-          :aria-label="club.opponent + ' · Gegner bearbeiten'"
+          :aria-label="t('{club} · Gegner bearbeiten', { club: club.opponent })"
           @click="emit('settings')"
         >
           {{ club.opponentShort }}
         </button>
       </div>
       <div class="fl-status">
-        <button class="fl-clock" @click="emit('situation')">
+        <button
+          class="fl-clock"
+          :aria-expanded="expanded === 'clock'"
+          aria-controls="inline-situation"
+          @click="emit('situation', 'clock')"
+        >
           {{ period }} <span>·</span> {{ time }} <ChevronDown :size="14" />
         </button>
         <span class="fl-possession"
@@ -128,13 +146,10 @@ const fieldDescription = computed(() => {
         /></span>
       </div>
     </div>
-    <div
-      class="fl-pitch"
-      :style="{ '--five-yards': 470 / fieldWindow.width + '%' }"
-      role="img"
-      :aria-label="fieldDescription"
-    >
-      <span class="fl-pitch-label" aria-hidden="true">Ballposition</span>
+    <div class="fl-pitch" role="group" :aria-label="fieldDescription">
+      <span class="fl-pitch-label" aria-hidden="true">{{
+        t("Ball auf {spot}", { spot: spotLabel(ball) })
+      }}</span>
       <span
         v-for="yard in marks"
         :key="yard"
@@ -143,11 +158,9 @@ const fieldDescription = computed(() => {
         :style="{ left: position(yard) + '%' }"
         aria-hidden="true"
       >
-        <span
-          v-if="yard % 10 === 0 && position(yard) > 4 && position(yard) < 96"
-          class="fl-number"
-          >{{ Math.min(yard, 100 - yard) || "G" }}</span
-        >
+        <span v-if="yard % 10 === 0" class="fl-number">{{
+          Math.min(yard, 100 - yard) || "G"
+        }}</span>
       </span>
       <div
         v-if="lineToGain !== null"
@@ -157,11 +170,24 @@ const fieldDescription = computed(() => {
       ></div>
       <div
         class="fl-ball"
-        :style="{ left: position(state.ball) + '%' }"
+        :style="{ left: position(ball) + '%', '--hash-top': hashHeight }"
         aria-hidden="true"
       >
         <span><ChevronRight :size="20" :stroke-width="4" /></span>
       </div>
+      <input
+        v-if="!state.ended"
+        class="field-position-slider"
+        type="range"
+        min="1"
+        max="99"
+        :value="ball"
+        :aria-label="t('Feldposition verschieben')"
+        :aria-valuetext="spotLabel(ball)"
+        @input="previewBall = Number(($event.target as HTMLInputElement).value)"
+        @change="placeBall"
+        @pointercancel="previewBall = null"
+      />
     </div>
   </section>
 </template>
@@ -271,6 +297,7 @@ const fieldDescription = computed(() => {
   padding-inline-start: 9px;
 }
 .fl-pitch {
+  --five-yards: 4.7%;
   position: relative;
   min-width: 0;
   overflow: hidden;
@@ -342,7 +369,7 @@ const fieldDescription = computed(() => {
 }
 .fl-ball span {
   position: absolute;
-  top: 50%;
+  top: var(--hash-top);
   left: -1px;
   transform: translate(-50%, -50%);
   width: 26px;
@@ -354,6 +381,34 @@ const fieldDescription = computed(() => {
   background: var(--club-secondary);
   color: var(--on-secondary);
   box-shadow: 0 0 0 1px var(--on-primary);
+}
+.field-position-slider {
+  position: absolute;
+  inset: 0 3%;
+  width: 94%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+/* The invisible thumb centers at the first and last playable yard lines. */
+.field-position-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 2%;
+  height: 44px;
+}
+.field-position-slider::-moz-range-thumb {
+  width: 2%;
+  height: 44px;
+  border: 0;
+}
+.fl-pitch:focus-within {
+  outline: 3px solid var(--on-primary);
+  outline-offset: -4px;
 }
 @media (max-width: 680px) {
   .fl-score {

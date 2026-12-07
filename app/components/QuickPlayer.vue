@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown, Check } from "@lucide/vue";
+const { t } = useMidfieldI18n();
 const props = defineProps<{
   modelValue: string;
   players: { number: string; name: string; position: string }[];
@@ -23,7 +24,7 @@ const choices = computed(() => {
 });
 </script>
 <template>
-  <div class="quick-player" role="group" :aria-label="label">
+  <div class="quick-player" role="group" :aria-label="t(label)">
     <button
       v-for="p in choices"
       :key="p.number"
@@ -31,7 +32,14 @@ const choices = computed(() => {
       class="player-tile"
       :class="{ selected: modelValue === p.number }"
       :aria-pressed="modelValue === p.number"
-      :aria-label="`${label}: ${p.name}, Nummer ${p.number}, ${p.position}`"
+      :aria-label="
+        t('{label}: {name}, Nummer {number}, {position}', {
+          label: t(label),
+          name: p.name,
+          number: p.number,
+          position: p.position,
+        })
+      "
       @click="emit('update:modelValue', p.number)"
     >
       <strong>#{{ p.number }}</strong
@@ -40,16 +48,16 @@ const choices = computed(() => {
     </button>
     <div class="player-more">
       <span
-        >{{ modelValue ? "Alle" : "Offen" }} <ChevronDown :size="14"
+        >{{ t(modelValue ? "Alle" : "Offen") }} <ChevronDown :size="14"
       /></span>
       <select
-        :aria-label="label"
+        :aria-label="t(label)"
         :value="modelValue"
         @change="
           emit('update:modelValue', ($event.target as HTMLSelectElement).value)
         "
       >
-        <option value="">Noch offen</option>
+        <option value="">{{ t("Noch offen") }}</option>
         <option v-for="p in players" :key="p.number" :value="p.number">
           #{{ p.number }} · {{ p.name }} · {{ p.position }}
         </option>

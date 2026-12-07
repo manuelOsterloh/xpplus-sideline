@@ -355,3 +355,22 @@
     min-width: 134px;
   }
 }
+
+.app-shell.native-live .quick-yards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.app-shell.native-live .quick-yards button { height: 44px; min-height: 44px; }
+.app-shell.native-live .workspace { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
+.app-shell.native-live .toast-message { bottom: calc(98px + env(safe-area-inset-bottom)); }
+@media (max-width: 899px) {
+  .app-shell.native-live .workspace { padding-bottom: calc(200px + env(safe-area-inset-bottom)); }
+  .app-shell.native-live .toast-message { bottom: calc(178px + env(safe-area-inset-bottom)); }
+}
+
+.app-shell.native-live .result-options .lateral-disclosure {
+  padding-inline: 8px;
+  min-width: 40px;
+  margin-inline-start: -5px;
+}
+.app-shell.native-live .lateral-disclosure[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.try-summary { justify-self: start; }

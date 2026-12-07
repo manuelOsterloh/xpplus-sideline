@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, Pencil, Plus } from "@lucide/vue";
 import { categories, type CallEntry, type Category } from "#shared/playbook";
+const { t } = useMidfieldI18n();
 const entries = defineModel<CallEntry[]>({ required: true });
 const side = ref<"offense" | "defense">("offense"),
   active = ref<Category>("formation"),
@@ -8,7 +9,7 @@ const side = ref<"offense" | "defense">("offense"),
   coverageType = ref<"Man" | "Zone">("Zone"),
   editing = ref(""),
   error = ref("");
-const saved = ref("");
+const saved = ref<{ key: string; name: string } | null>(null);
 const inputId = useId();
 const nameInput = ref<HTMLInputElement>();
 const visible = computed(() =>
@@ -29,7 +30,7 @@ function edit(entry: CallEntry) {
   name.value = entry.name;
   coverageType.value = entry.coverageType || "Zone";
   error.value = "";
-  saved.value = "";
+  saved.value = null;
   nextTick(() => nameInput.value?.focus());
 }
 function save() {
@@ -59,14 +60,17 @@ function save() {
   const i = entries.value.findIndex((e) => e.id === editing.value);
   if (i >= 0) entries.value.splice(i, 1, entry);
   else entries.value.push(entry);
-  saved.value = `${entry.name} ${i >= 0 ? "aktualisiert" : "hinzugefügt"}.`;
+  saved.value = {
+    key: i >= 0 ? "{name} aktualisiert." : "{name} hinzugefügt.",
+    name: entry.name,
+  };
   cancel();
 }
 </script>
 <template>
   <section class="panel playbook-panel">
     <div class="panel-heading">
-      <h2>Deine Sprache. Dein Playbook.</h2>
+      <h2>{{ t("Deine Sprache. Dein Playbook.") }}</h2>
       <div class="segmented">
         <button
           :class="{ selected: side === 'offense' }"
@@ -84,8 +88,11 @@ function save() {
       </div>
     </div>
     <p class="section-description">
-      Eigene Begriffe einmal anlegen, an der Sideline mit einem Tap auswählen.
-      Bestehende Spielzug-Tags bleiben bei Änderungen erhalten.
+      {{
+        t(
+          "Eigene Begriffe einmal anlegen, an der Sideline mit einem Tap auswählen. Bestehende Spielzug-Tags bleiben bei Änderungen erhalten.",
+        )
+      }}
     </p>
     <div class="playbook-tabs">
       <button
@@ -98,12 +105,12 @@ function save() {
           cancel();
         "
       >
-        {{ category.name }}
+        {{ t(category.name) }}
       </button>
     </div>
     <form class="playbook-form" @submit.prevent="save">
       <label
-        >{{ editing ? "Begriff bearbeiten" : "Neuer Begriff"
+        >{{ t(editing ? "Begriff bearbeiten" : "Neuer Begriff")
         }}<input
           v-model="name"
           ref="nameInput"
@@ -113,12 +120,13 @@ function save() {
           autocomplete="off"
           @input="
             error = '';
-            saved = '';
+            saved = null;
           "
           maxlength="50"
-          placeholder="Team-Bezeichnung" /></label
+          :placeholder="t('Team-Bezeichnung')" /></label
       ><label v-if="active === 'coverage'"
-        >Coverage-Typ<select v-model="coverageType">
+        >{{ t("Coverage-Typ")
+        }}<select v-model="coverageType">
           <option>Man</option>
           <option>Zone</option>
         </select></label
@@ -127,28 +135,32 @@ function save() {
           :is="editing ? Check : Plus"
           :size="17"
           aria-hidden="true"
-        />{{ editing ? "Speichern" : "Hinzufügen" }}</button
+        />{{ t(editing ? "Speichern" : "Hinzufügen") }}</button
       ><button
         v-if="editing"
         class="button light"
         type="button"
         @click="cancel"
       >
-        Abbrechen
+        {{ t("Abbrechen") }}
       </button>
     </form>
     <p v-if="error" :id="`${inputId}-error`" class="error-message" role="alert">
-      {{ error }}
+      {{ t(error) }}
     </p>
-    <p v-if="saved" class="section-description" role="status">{{ saved }}</p>
+    <p v-if="saved" class="section-description" role="status">
+      {{ t(saved.key, { name: saved.name }) }}
+    </p>
     <p v-if="!visible.length" class="section-description">
-      Noch keine Begriffe in dieser Kategorie. Lege oben den ersten an.
+      {{
+        t("Noch keine Begriffe in dieser Kategorie. Lege oben den ersten an.")
+      }}
     </p>
     <div class="playbook-entries">
       <button
         v-for="entry in visible"
         :key="entry.id"
-        :aria-label="`${entry.name} bearbeiten`"
+        :aria-label="t('{name} bearbeiten', { name: entry.name })"
         @click="edit(entry)"
       >
         <span

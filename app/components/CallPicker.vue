@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { categories, type CallEntry, type Category } from "#shared/playbook";
 import type { PlayInput } from "#shared/game";
+const { t } = useMidfieldI18n();
 const props = defineProps<{
   draft: PlayInput;
   entries: CallEntry[];
@@ -18,9 +19,9 @@ const emit = defineEmits<{
       :key="category.id"
       class="call-category"
       role="group"
-      :aria-label="category.name"
+      :aria-label="t(category.name)"
     >
-      <span>{{ category.name }}</span>
+      <span>{{ t(category.name) }}</span>
       <div>
         <button
           v-for="entry in entries.filter((e) => e.category === category.id)"
@@ -39,11 +40,13 @@ const emit = defineEmits<{
           {{ entry.name
           }}<small v-if="entry.coverageType">{{ entry.coverageType }}</small>
         </button>
-        <small v-if="!entries.some((e) => e.category === category.id)"
-          >Noch keine Begriffe. Im Playbook ergänzen.</small
-        >
+        <small v-if="!entries.some((e) => e.category === category.id)">{{
+          t("Noch keine Begriffe. Im Playbook ergänzen.")
+        }}</small>
       </div>
     </div>
-    <button class="button primary" @click="emit('done')">Übernehmen</button>
+    <button class="button primary" @click="emit('done')">
+      {{ t("Übernehmen") }}
+    </button>
   </div>
 </template>

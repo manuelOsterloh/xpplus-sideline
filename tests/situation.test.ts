@@ -8,6 +8,7 @@ import {
   openingKickoff,
 } from "../shared/game";
 import { validState } from "../shared/storage";
+import { buildGameCsv } from "../shared/export-csv";
 
 test("new games and the second half start with a kickoff; a touchback starts a series", () => {
   const opening = openingKickoff(12, "away");
@@ -39,6 +40,9 @@ test("the pre-snap hash and edited play clock are recorded with the play", () =>
   });
   assert.equal(play.before.playClock, 17);
   assert.equal(play.after.playClock, undefined);
+  const csv = buildGameCsv([play], { short: "H", opponentShort: "A" }, "en");
+  assert.match(csv.split("\n")[0]!, /Throwaway,Hash,Recorded Play Clock \(sec\.\)$/);
+  assert.match(csv.split("\n")[1]!, /"false","left","17"$/);
   assert.equal(play.before.hash, "left");
   assert.equal(play.after.hash, "left");
   const turnover = applyPlay(

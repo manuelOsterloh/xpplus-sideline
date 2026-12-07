@@ -19,14 +19,17 @@ npm run typecheck
 npm run build
 ```
 
+Die Oberfläche unterstützt Deutsch und Englisch. Beim ersten Start folgt die App der ersten unterstützten Browsersprache, sonst Deutsch. Die Auswahl über **DE / EN** in der Kopfzeile wird auf diesem Gerät gespeichert und funktioniert auch offline.
+
 ## Arbeitsstand
 
-- Live: Run, Pass, Sack, Kneel, Spike, Grounding, Bad Snap, Punt, FG, PAT, 2-Point und Kickoff. Strukturierte Strafen, Returns, Recovery-Ketten und Laterals über „Ruling“.
-- Down, Distanz, First Down, Ballwechsel und Score werden weitergeführt.
+- Spielzüge mit Lauf, Pass und weiteren Spieltypen erfassen. Bei Touchdown berechnet MIDFIELD die Yards bis zur Endzone und kann den anschließenden PAT oder Two-Point Try direkt mitprotokollieren. Strafen beider Teams, Returns und Laterals lassen sich beim Ergebnis ergänzen. Ein Throwaway zählt als unvollständiger Pass.
+- Down, Distanz, Ballbesitz und Spielphase werden nach jedem Spielzug fortgeführt. Neue Spiele beginnen mit dem Kickoff. Die gegnerische Defense lässt sich demselben Spielzug wie der eigene Offense-Call zuordnen.
 - Dashboard: Team-/Spielerwerte, Conversions, Red Zone, NCAA Pass Efficiency, Richtungs-Splits, Air Yards/YAC, Coaching-Metriken.
 - Offense-/Defense-Startseite, editierbare Playbooks, Personnel und Teambegriffe, Halbzeitfilter und Halftime-Vergleich.
 - Spieler hinzufügen sowie Name/Position bearbeiten, Clubfarben via Hex/Farbwähler, JPEG-/PNG-Logo, Tag-/Nachtmodus.
-- Manuelle Scoreboard-/Feldpositionskorrektur, Quarterlängen 8/10/12/15 Minuten, optionale Playdauer-Schätzung.
+- Spielstand, Uhren, Down, Distanz, Hashmark und Ballposition direkt auf der Erfassungsseite bearbeiten. Bei Feldpositionen OWN oder OPP wählen. Yards über +/−1, 5, 10, 20 oder 50 addieren. Spielzugnotiz, Zeitmessung und Speichern bleiben in der unteren Leiste erreichbar.
+- Timeouts mit Team, Quarter und verbleibender Spielzeit stehen im Spielzugprotokoll.
 - Verlauf filtern und frühere Plays mit Begründung korrigieren. Folgespielzüge werden atomar neu berechnet; unvereinbare Folgen blockieren die Änderung. Revisionen im JSON-Export.
 - NCAA-Overtime mit Serienwechsel, 2-Point-Pflicht ab OT2, Try-Shootout ab OT3, Timeoutkontingenten und Final-Sperre.
 - Tablet-App-Shell mit direkter Spielerwahl, kompakter Spielanzeige, Bottom-Navigation, kurzen Buttons und fest erreichbarer Speicheraktion. Einheitliche Tag-/Nachtflächen und kontrastberechnete Clubfarben.
