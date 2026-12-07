@@ -1,3 +1,4 @@
+import type { GameAdjustment } from "./play-log";
 import { labels, type Play, type State } from "./game";
 import { categories, type CallEntry } from "./playbook";
 
@@ -35,7 +36,7 @@ export interface GameSnapshot {
   override: State | null;
   playbook: CallEntry[];
   settings: { night: boolean; quarterMinutes: number; playClock: number };
-  adjustments: { before: State; after: State; at: string }[];
+  adjustments: GameAdjustment[];
 }
 type RecordValue = Record<string, unknown>;
 const record = (value: unknown): value is RecordValue =>
@@ -44,7 +45,7 @@ const text = (value: unknown, max = 500): value is string =>
   typeof value === "string" && value.length <= max;
 const integer = (value: unknown, min: number, max: number) =>
   Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
-const team = (value: unknown) => value === "home" || value === "away";
+const team = (value: unknown): value is "home" | "away" => value === "home" || value === "away";
 function requireValue(valid: unknown, label: string): asserts valid {
   if (!valid)
     throw new Error(
@@ -63,6 +64,8 @@ export function validState(value: unknown): value is State {
       integer(value.away, 0, 10000) &&
       integer(value.quarter, 1, 1000) &&
       integer(value.clock, 0, 14400) &&
+      (value.hash === undefined || ["left", "middle", "right"].includes(String(value.hash))) &&
+      (value.playClock === undefined || integer(value.playClock, 0, 40)) &&
       integer(value.drive, 1, 10000) &&
       typeof value.goalToGo === "boolean" &&
       ["scrimmage", "try", "kickoff"].includes(String(value.phase))
@@ -166,6 +169,7 @@ function validPlay(value: unknown): value is Play {
     return false;
   if (
     ![
+      "throwaway",
       "countsStats",
       "conversionEligible",
       "timeEstimated",
@@ -224,7 +228,7 @@ function validPlay(value: unknown): value is Play {
           text(f.name) &&
           team(f.team) &&
           ["accepted", "declined", "offsetting"].includes(String(f.status)) &&
-          ["live", "dead"].includes(String(f.timing)) &&
+          ["before", "live", "dead"].includes(String(f.timing)) &&
           ["previous", "end", "foul", "kickoff"].includes(String(f.spot)) &&
           ["repeat", "first", "loss", "next"].includes(String(f.mode)) &&
           integer(f.yards, 0, 99) &&
@@ -350,6 +354,10 @@ export function parseSnapshot(
           record(a) &&
           validState(a.before) &&
           validState(a.after) &&
+          (a.playCount === undefined || integer(a.playCount, 0, next.plays.length)) &&
+          (a.timeoutTeam === undefined ||
+            (team(a.timeoutTeam) && a.after.timeouts !== undefined &&
+              a.after.timeouts[a.timeoutTeam] === (a.before.timeouts?.[a.timeoutTeam] ?? 3) - 1)) &&
           text(a.at),
       ),
     "Spielkorrekturen",

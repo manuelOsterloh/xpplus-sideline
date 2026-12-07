@@ -1,7 +1,10 @@
+import type { GameAdjustment } from "#shared/play-log";
 import {
   applyPlay,
   startOvertime,
   nextPeriod,
+  openingKickoff,
+  other,
   takeTimeout,
   blankInput,
   makeDemo,
@@ -9,9 +12,10 @@ import {
   teamStats,
   type Play,
   type PlayInput,
+  type TryChoice,
   type State,
 } from "#shared/game";
-import { revisePlay, carryAdjustments } from "#shared/review";
+import { reviseGame, carryAdjustments } from "#shared/review";
 import { defaultPlaybook, type CallEntry } from "#shared/playbook";
 import {
   parseSnapshot,
@@ -38,7 +42,7 @@ export function useGame() {
     quarterMinutes: 15,
     playClock: 25,
   }));
-  const adjustments = useState<{ before: State; after: State; at: string }[]>(
+  const adjustments = useState<GameAdjustment[]>(
     "adjustments",
     () => [],
   );
@@ -221,24 +225,33 @@ export function useGame() {
     { deep: true, flush: "sync" },
   );
   onBeforeUnmount(() => channel?.close());
-  function save(input: PlayInput) {
+  function save(input: PlayInput, conversion?: TryChoice | null) {
     const play = applyPlay(state.value, input);
+    const sequence = [play];
+    if (conversion && play.touchdown && play.after.phase === "try" && !play.after.ended) {
+      sequence.push(applyPlay(play.after, {
+        ...blankInput(), ...conversion, player: "", target: "",
+      }));
+    }
     transaction(() => {
-      plays.value.push(play);
+      plays.value.push(...sequence);
       override.value = null;
     });
     return play;
   }
   function undo() {
+    if (canUndoControl.value) throw new Error("Zuerst die letzte Spielkontrolle zurücknehmen.");
     return transaction(() => {
       const last = plays.value.pop();
       if (last) override.value = { ...last.before };
       return last;
     });
   }
-  function control(next: State) {
+  function control(next: State, timeoutTeam?: GameAdjustment["timeoutTeam"]) {
     transaction(() => {
       adjustments.value.push({
+        playCount: plays.value.length,
+        ...(timeoutTeam ? { timeoutTeam } : {}),
         before: JSON.parse(JSON.stringify(state.value)),
         after: JSON.parse(JSON.stringify(next)),
         at: new Date().toISOString(),
@@ -246,21 +259,24 @@ export function useGame() {
       override.value = next;
     });
   }
-  const canUndoControl = computed(
-    () =>
-      !!adjustments.value.length &&
-      JSON.stringify(adjustments.value.at(-1)!.after) ===
-        JSON.stringify(state.value),
-  );
+  const canUndoControl = computed(() => {
+    const last = adjustments.value.at(-1);
+    if (!last || !override.value) return false;
+    return last.playCount === undefined
+      ? JSON.stringify(last.after) === JSON.stringify(state.value)
+      : last.playCount === plays.value.length;
+  });
   function undoControl() {
     if (!canUndoControl.value)
       throw new Error("Zuerst nachfolgende Plays zurücknehmen.");
     transaction(() => {
-      override.value = adjustments.value.pop()!.before;
+      const last = adjustments.value.pop()!;
+      override.value = carryAdjustments(last.before, last.after, state.value);
     });
   }
   function nextQuarter() {
-    control(nextPeriod(state.value, settings.value.quarterMinutes));
+    const first = plays.value.find((play) => play.before.quarter === 1 && play.kind === "kickoff");
+    control(nextPeriod(state.value, settings.value.quarterMinutes, other(first?.before.possession ?? "home")));
   }
   function overtime(first: "home" | "away") {
     control(startOvertime(state.value, first));
@@ -273,7 +289,7 @@ export function useGame() {
       });
   }
   function timeout(team: "home" | "away") {
-    control(takeTimeout(state.value, team));
+    control(takeTimeout(state.value, team), team);
   }
   function endGame() {
     if (
@@ -287,30 +303,23 @@ export function useGame() {
       throw new Error(
         "Spiel erst nach Q4 beenden. Offene Plays abschließen; bei Gleichstand Overtime starten.",
       );
-    override.value = { ...state.value, ended: true };
+    control({ ...state.value, ended: true });
   }
   function correct(id: string, input: PlayInput, reason: string) {
     if (!reason.trim()) throw new Error("Review-Grund ergänzen.");
     const previous = JSON.parse(JSON.stringify(plays.value)) as Play[];
-    const next = revisePlay(previous, id, input);
-    const nextOverride =
-      override.value && previous.at(-1)
-        ? carryAdjustments(
-            next.at(-1)!.after,
-            previous.at(-1)!.after,
-            override.value,
-          )
-        : null;
+    const next = reviseGame(previous, id, input, adjustments.value, override.value);
     transaction(() => {
       revisions.value.push({
         id,
         before: previous,
-        after: next,
+        after: next.plays,
         reason: reason.trim(),
         at: new Date().toISOString(),
       });
-      plays.value = next;
-      override.value = nextOverride;
+      plays.value = next.plays;
+      adjustments.value = next.adjustments;
+      override.value = next.override;
     });
   }
   function reset() {
@@ -321,10 +330,7 @@ export function useGame() {
         plays: [],
         revisions: [],
         adjustments: [],
-        override: {
-          ...initialState(),
-          clock: settings.value.quarterMinutes * 60,
-        },
+        override: openingKickoff(settings.value.quarterMinutes),
       }),
     );
   }
@@ -356,13 +362,15 @@ export function useGame() {
       next.quarter < 1 ||
       next.quarter > (state.value.overtime ? state.value.quarter : 4) ||
       next.clock < 0 ||
-      next.clock > settings.value.quarterMinutes * 60 ||
+      next.clock > Math.max(settings.value.quarterMinutes * 60, state.value.clock) ||
+      (next.overtime && (next.clock !== 0 || next.quarter !== state.value.quarter)) ||
+      (next.playClock !== undefined && (!Number.isInteger(next.playClock) || next.playClock < 0 || next.playClock > 40)) ||
       next.ball < 1 ||
       next.ball > 99 ||
       next.down < 1 ||
       next.down > 4 ||
       next.distance < 1 ||
-      next.distance > 100 - next.ball
+      (next.phase === "scrimmage" && next.distance > 100 - next.ball)
     )
       throw new Error(
         "Spielsituation prüfen: Ballspot 1–99, Down 1–4, gültige Distanz und Quarterzeit.",

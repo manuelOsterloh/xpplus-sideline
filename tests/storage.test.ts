@@ -321,3 +321,84 @@ test("reset and demo replacement clear revision history while preserving the pri
     stop();
   }
 });
+
+test("saving a touchdown and optional conversion writes a single snapshot containing two replayable plays", async () => {
+  const { game, store, stop } = await gameHarness();
+  try {
+    game.adjustSituation({ ...initialState(), ball: 87 });
+    const writes: string[] = [];
+    const write = store.setItem.bind(store);
+    store.setItem = (key, value) => {
+      if (key === STORAGE_KEY) writes.push(value);
+      write(key, value);
+    };
+    game.save({ ...blankInput(), kind: "pass", yards: 13 }, { kind: "two", result: "good" });
+    assert.equal(writes.length, 1);
+    const [touchdown, tryPlay] = JSON.parse(writes[0]!).plays.slice(-2);
+    assert.equal(touchdown.yards, 13);
+    assert.equal(touchdown.after.home, 6);
+    assert.equal(tryPlay.kind, "two");
+    assert.deepEqual(touchdown.after, tryPlay.before);
+    assert.equal(tryPlay.after.home, 8);
+    assert.equal(game.undo()?.kind, "two");
+    assert.equal(game.state.value.phase, "try");
+  } finally {
+    stop();
+  }
+});
+
+test("timeouts undo in order before earlier plays and each intermediate backup remains restorable", async () => {
+  const { game, stop } = await gameHarness();
+  try {
+    game.adjustSituation(initialState());
+    game.timeout("away");
+    game.save({ ...blankInput(), yards: 4 });
+    game.timeout("home");
+    assert.throws(() => game.undo(), /Spielkontrolle/);
+    game.undoControl();
+    assert.equal(game.state.value.timeouts?.home, 3);
+    assert.equal(game.undo()?.yards, 4);
+    assert.equal(game.previewRestore(game.exportSnapshot()).override?.timeouts?.away, 2);
+    game.undoControl();
+    assert.equal(game.state.value.timeouts?.away, 3);
+  } finally { stop(); }
+});
+
+test("review rebases timeout history, preserves explicit corrections and undoes back to the revised snap", async () => {
+  const { playLog } = await import("../shared/play-log");
+  const { game, store, stop } = await gameHarness();
+  try {
+    game.restore(JSON.stringify({ ...snapshot(), plays: [], override: initialState() }));
+    const first = game.save({ ...blankInput(), yards: 2, elapsed: 6 });
+    game.timeout("home");
+    game.adjustSituation({ ...game.state.value, clock: 800, ball: 45, distance: 4 });
+    game.timeout("away");
+    game.save({ ...blankInput(), yards: 1, elapsed: 10 });
+    game.timeout("home");
+    const writes: string[] = [];
+    const write = store.setItem.bind(store);
+    store.setItem = (key, value) => { if (key === STORAGE_KEY) writes.push(value); write(key, value); };
+
+    game.correct(first.id, { ...first, yards: 12, elapsed: 20 }, "Corrected first snap");
+    assert.equal(writes.length, 1);
+    const saved = game.previewRestore(writes[0]!);
+    const events = playLog(saved.plays, saved.adjustments).filter((entry) => entry.type === "timeout");
+    assert.deepEqual(events.map((e) => [e.team, e.before.clock, e.before.down, e.before.ball, e.remaining]), [
+      ["home", 790, 2, 46, 1],
+      ["away", 800, 1, 45, 2],
+      ["home", 880, 1, 37, 2],
+    ]);
+    assert.deepEqual(saved.plays[1]?.before, saved.adjustments[2]?.after);
+    assert.deepEqual(saved.override, saved.adjustments[3]?.after);
+    game.restore(writes[0]!);
+    game.undoControl();
+    game.undo();
+    game.undoControl();
+    game.undoControl();
+    assert.equal(game.state.value.clock, 880);
+    assert.equal(game.state.value.ball, 37);
+    assert.equal(game.state.value.timeouts?.home, 2);
+    game.undoControl();
+    assert.deepEqual(game.state.value, saved.plays[0]?.after);
+  } finally { stop(); }
+});

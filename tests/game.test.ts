@@ -249,3 +249,15 @@ test("defense interception and forced fumble credits are player-specific", () =>
   assert.equal(defensiveCredits([f], "away", "52").forced, 1);
   assert.equal(defensiveCredits([f], "away", "44").recoveries, 1);
 });
+
+test("a throwaway charges the passer with one incompletion and no receiving or penalty yardage", () => {
+  const play = applyPlay(initialState(), { ...blankInput(), kind: "pass", result: "incomplete", throwaway: true, yards: 15 });
+  const stats = teamStats([play], "home");
+  assert.equal(play.throwaway, true);
+  assert.equal(play.target, "");
+  assert.equal(play.yards, 0);
+  assert.equal(stats.attempts, 1);
+  assert.equal(stats.completions, 0);
+  assert.equal(stats.penaltyCount, 0);
+  assert.equal(stats.rushAttempts, 0);
+});

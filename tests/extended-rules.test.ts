@@ -5,6 +5,9 @@ import {
   blankInput,
   initialState,
   startOvertime,
+  markReturnTouchdown,
+  clearReturnDetails,
+  editableInput,
   takeTimeout,
   nextPeriod,
   teamStats,
@@ -715,4 +718,74 @@ test("loss of down on OT try ends the attempt without score", () => {
   assert.equal(p.after.home, 0);
   assert.equal(p.after.away, 0);
   assert.equal(p.after.overtime?.series, 2);
+});
+
+test("an accepted pre-snap foul keeps the down and clock and cancels an apparent touchdown", () => {
+  const before = { ...initialState(), ball: 87, distance: 7 };
+  const play = applyPlay(before, input({
+    kind: "pass", yards: 13, elapsed: 9,
+    penalties: [foul({ name: "False Start", team: "home", timing: "before", yards: 5 })],
+  }));
+  assert.equal(play.touchdown, false);
+  assert.equal(play.after.home, 0);
+  assert.equal(play.after.phase, "scrimmage");
+  assert.equal(play.after.clock, before.clock);
+  assert.equal(play.after.down, before.down);
+  assert.equal(play.after.ball, 82);
+  assert.equal(play.after.distance, 12);
+  assert.equal(teamStats([play], "home").attempts, 0);
+});
+
+test("an explicitly spotted interception, punt, kickoff or lost-fumble return scores for the return team", () => {
+  for (const [kind, result, type] of [
+    ["pass", "interception", "interception"], ["run", "fumble", "fumble"],
+    ["punt", "normal", "punt"], ["kickoff", "normal", "kickoff"],
+  ] as const) {
+    const before = { ...initialState(), phase: kind === "kickoff" ? "kickoff" as const : "scrimmage" as const };
+    const draft = input({ kind, result, yards: kind === "punt" ? 40 : 0, interceptor: "31", recoveredBy: "40" });
+    assert.equal(markReturnTouchdown(draft, before), false);
+    assert.deepEqual(draft.returns, []);
+    assert.equal(markReturnTouchdown(draft, before, 9), true);
+    const play = applyPlay(before, draft);
+    assert.equal(play.kind, kind);
+    assert.equal(play.result, result);
+    assert.equal(play.scoringTeam, "away");
+    assert.equal(play.after.home, 0);
+    assert.equal(play.after.away, 6);
+    assert.equal(play.after.possession, "away");
+    assert.equal(play.returns?.[0]?.type, type);
+    assert.equal(play.returns?.[0]?.to, 100);
+    assert.equal(play.returns?.[0]?.from, 9);
+    assert.equal(applyPlay(play.before, editableInput(play), play.id).after.away, 6);
+    const conversion = applyPlay(play.after, input({ kind: "pat", result: "good" }));
+    assert.equal(conversion.after.away, 7);
+    assert.equal(conversion.after.phase, "kickoff");
+  }
+});
+test("marking a touchdown extends just the final return leg and retains its player", () => {
+  const before = initialState();
+  const draft = input({ kind: "pass", result: "interception", returns: [
+    { type: "interception", team: "away", player: "7", from: 30, to: 46, fumbled: false },
+    { type: "lateral", team: "away", player: "8", from: 46, to: 68, fumbled: false },
+  ] });
+  assert.equal(markReturnTouchdown(draft, before), true);
+  assert.deepEqual(draft.returns?.map(leg => [leg.player, leg.from, leg.to]), [["7",30,46],["8",46,100]]);
+  assert.equal(applyPlay(before, draft).after.away, 6);
+});
+test("a previous kick spot and blocked-punt fields do not leak into a later missed field goal", () => {
+  const before = { ...initialState(), ball: 63 };
+  const draft = input({ kind: "punt", result: "blocked", kickSpotOverride: true, returnSpot: 34 });
+  const kick = applyPlay(before, draft);
+  assert.equal(kick.puntTeam, true);
+  assert.equal(kick.after.ball, 34);
+  const restored = editableInput(kick);
+  assert.equal("id" in restored, false);
+  assert.equal("after" in restored, false);
+  for (const clean of [restored, Object.assign(editableInput(kick), blankInput())]) {
+    if (clean === restored) clearReturnDetails(clean);
+    const miss = applyPlay(before, { ...clean, kind: "fieldgoal", result: "missed", yards: 54 });
+    assert.equal(miss.puntTeam, false);
+    assert.equal(miss.kickSpotOverride, false);
+    assert.equal(miss.after.ball, 37);
+  }
 });

@@ -1,3 +1,5 @@
+import type { PlayInput } from "./game";
+
 export type Category =
   | "personnel"
   | "formation"
@@ -22,13 +24,21 @@ export const categories: {
   { id: "personnel", name: "Personnel", side: "offense" },
   { id: "formation", name: "Formation", side: "offense" },
   { id: "motion", name: "Motion", side: "offense" },
-  { id: "tag", name: "Tag", side: "offense" },
   { id: "concept", name: "Konzept", side: "offense" },
+  { id: "tag", name: "Tag", side: "offense" },
   { id: "alignment", name: "Front / Alignment", side: "defense" },
   { id: "coverage", name: "Coverage", side: "defense" },
   { id: "blitz", name: "Blitz", side: "defense" },
   { id: "stunt", name: "D-Line Stunt", side: "defense" },
 ];
+export function describeCall(play: PlayInput, side: "offense" | "defense") {
+  return categories
+    .filter((category) => category.side === side)
+    .map((category) => play[category.id])
+    .filter((value) => value && value !== "Nicht erfasst")
+    .join(" · ");
+}
+
 export const defaultPlaybook = (): CallEntry[] =>
   Object.entries({
     personnel: ["10", "11", "12", "21", "22"],

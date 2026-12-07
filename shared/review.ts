@@ -1,33 +1,60 @@
-import { applyPlay, type Play, type PlayInput, type State } from "./game";
-// Preserve explicit between-play corrections (quarter/clock/spot) during replay.
+import {
+  applyPlay,
+  takeTimeout,
+  type Play,
+  type PlayInput,
+  type State,
+} from "./game";
+import { locateAdjustments, type GameAdjustment } from "./play-log";
+
+// Apply only the fields explicitly changed between two recorded situations.
 export function carryAdjustments(
   current: State,
   originalAfter: State,
   nextBefore: State,
 ): State {
   const next = { ...current };
-  for (const key of Object.keys(nextBefore) as (keyof State)[]) {
+  for (const key of Object.keys({
+    ...originalAfter,
+    ...nextBefore,
+  }) as (keyof State)[]) {
     if (
       JSON.stringify(originalAfter[key]) !== JSON.stringify(nextBefore[key])
     ) {
-      (next as unknown as Record<string, unknown>)[key] = nextBefore[key];
+      if (Object.hasOwn(nextBefore, key)) {
+        (next as unknown as Record<string, unknown>)[key] = nextBefore[key];
+      } else {
+        delete next[key];
+      }
     }
   }
   return next;
 }
-export function revisePlay(
+
+export function reviseGame(
   plays: Play[],
   id: string,
   replacement: PlayInput,
-): Play[] {
+  adjustments: GameAdjustment[],
+  override: State | null,
+) {
   const index = plays.findIndex((p) => p.id === id);
   if (index < 0) throw new Error("Play nicht gefunden.");
   const revised = plays.slice(0, index);
+  const controls = locateAdjustments(plays, adjustments);
+  const bySnap = new Map<number, number[]>();
+  controls.forEach(({ playCount }, i) => {
+    if (playCount === undefined || playCount <= index) return;
+    const group = bySnap.get(playCount) ?? [];
+    group.push(i);
+    bySnap.set(playCount, group);
+  });
+
   let state = plays[index]!.before;
+  let originalState = state;
   for (let i = index; i < plays.length; i++) {
     const original = plays[i]!;
-    if (i > index)
-      state = carryAdjustments(state, plays[i - 1]!.after, original.before);
+    state = carryAdjustments(state, originalState, original.before);
     // Never silently reassign an existing following play to the other team.
     if (i > index && state.possession !== original.before.possession)
       throw new Error(
@@ -41,9 +68,34 @@ export function revisePlay(
       );
       revised.push(play);
       state = play.after;
+      originalState = original.after;
+      for (const j of bySnap.get(i + 1) ?? []) {
+        const control = controls[j]!;
+        const before = carryAdjustments(state, originalState, control.before);
+        const after = control.timeoutTeam
+          ? takeTimeout(before, control.timeoutTeam)
+          : carryAdjustments(before, control.before, control.after);
+        controls[j] = { ...control, before, after };
+        state = after;
+        originalState = control.after;
+      }
     } catch (e) {
       throw new Error(`Review bei Play ${i + 1}: ${(e as Error).message}`);
     }
   }
-  return revised;
+  return {
+    plays: revised,
+    adjustments: controls,
+    override: override
+      ? carryAdjustments(state, originalState, override)
+      : null,
+  };
+}
+
+export function revisePlay(
+  plays: Play[],
+  id: string,
+  replacement: PlayInput,
+): Play[] {
+  return reviseGame(plays, id, replacement, [], null).plays;
 }

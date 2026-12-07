@@ -17,7 +17,7 @@ export interface Penalty {
   name: string;
   team: Team;
   status: "accepted" | "declined" | "offsetting";
-  timing: "live" | "dead";
+  timing: "before" | "live" | "dead";
   spot: "previous" | "end" | "foul" | "kickoff";
   foulSpot: number;
   yards: number;
@@ -47,7 +47,12 @@ export interface Lateral {
   player: string;
   yards: number;
 }
+export interface TryChoice {
+  kind: "pat" | "two";
+  result: "good" | "missed";
+}
 export interface PlayInput {
+  throwaway?: boolean;
   kind: Kind;
   yards: number;
   result:
@@ -109,6 +114,8 @@ export interface PlayInput {
 }
 export interface State {
   possession: Team;
+  hash?: "left" | "middle" | "right";
+  playClock?: number;
   ball: number;
   down: number;
   distance: number;
@@ -142,6 +149,16 @@ export interface Play extends PlayInput {
   scoringTeam?: Team;
   ruleset?: string;
 }
+export type CaptureKind = Kind | "throwaway";
+
+export function captureKinds(state: State): CaptureKind[] {
+  if (state.phase === "kickoff") return ["kickoff"];
+  if (state.phase === "try") {
+    return state.overtime && state.overtime.round >= 2 ? ["two"] : ["pat", "two"];
+  }
+  return ["run", "pass", "punt", "fieldgoal", "kneel", "spike", "throwaway", "wildsnap"];
+}
+
 export const labels: Record<Kind, string> = {
   run: "Lauf",
   pass: "Pass",
@@ -159,6 +176,7 @@ export const labels: Record<Kind, string> = {
 };
 export const initialState = (): State => ({
   possession: "home",
+  hash: "middle",
   ball: 25,
   down: 1,
   distance: 10,
@@ -171,6 +189,9 @@ export const initialState = (): State => ({
   drive: 1,
   timeouts: { home: 3, away: 3 },
 });
+export function openingKickoff(minutes: number, kicking: Team = "home"): State {
+  return { ...initialState(), clock: minutes * 60, ball: 35, phase: "kickoff", possession: kicking };
+}
 export const blankInput = (): PlayInput => ({
   kind: "run",
   yards: 0,
@@ -207,9 +228,69 @@ export const blankInput = (): PlayInput => ({
   laterals: [],
   penalties: [],
   untimedAfter: false,
+  throwaway: false,
+  kickSpotOverride: false,
+  recoveryTeam: undefined,
+  puntTeam: false,
   fairCatchSpot: 10,
   creditedYards: null,
 });
+// Copy only editable fields when restoring an older draft or undoing a play.
+export function editableInput(source: Partial<PlayInput>): PlayInput {
+  const draft = blankInput();
+  const values = JSON.parse(JSON.stringify(source));
+  for (const key of Object.keys(draft)) {
+    if (Object.hasOwn(values, key)) Object.assign(draft, { [key]: values[key] });
+  }
+  return draft;
+}
+export function effectiveReturnSpot(play: PlayInput, before: State) {
+  return play.kind === "fieldgoal" && play.result === "missed" && !play.kickSpotOverride
+    ? Math.max(20, 100 - before.ball)
+    : play.returnSpot;
+}
+
+export function needsReturnSpot(play: PlayInput) {
+  if (play.returns?.length) return false;
+  if (["interception", "fumble"].includes(play.result)) return true;
+  if (["punt", "kickoff"].includes(play.kind)) {
+    return !["touchback", "faircatch"].includes(play.result);
+  }
+  return play.kind === "fieldgoal" && ["missed", "blocked", "muff"].includes(play.result);
+}
+
+export function clearReturnDetails(draft: PlayInput) {
+  draft.kickSpotOverride = false;
+  draft.returnSpot = 25;
+  draft.fairCatchSpot = 10;
+  draft.recoveryTeam = undefined;
+  draft.puntTeam = false;
+  draft.blockedBy = "";
+  draft.returns = [];
+  draft.creditedYards = null;
+}
+export function returnType(draft: PlayInput, state: State): ReturnLeg["type"] | undefined {
+  if (draft.result === "interception") return "interception";
+  if (draft.result === "fumble") return "fumble";
+  if (draft.result === "blocked" && draft.recoveryTeam === state.possession) return;
+  if (draft.kind === "fieldgoal" && ["missed", "blocked"].includes(draft.result)) return "fieldgoal";
+  if (draft.kind === "punt" && ["normal", "blocked"].includes(draft.result)) return "punt";
+  if (draft.kind === "kickoff" && draft.result === "normal") return "kickoff";
+}
+export function markReturnTouchdown(draft: PlayInput, state: State, firstSpot?: number) {
+  const type = returnType(draft, state);
+  if (!type) return false;
+  const last = draft.returns?.at(-1);
+  if (last) {
+    if (last.fumbled) return false;
+    last.to = 100;
+    return true;
+  }
+  if (firstSpot === undefined || !Number.isInteger(firstSpot) || firstSpot < 0 || firstSpot > 99) return false;
+  const player = type === "interception" ? draft.interceptor : type === "fumble" ? draft.recoveredBy : "";
+  draft.returns = [{ type, player, team: other(state.possession), from: firstSpot, to: 100, fumbled: false }];
+  return true;
+}
 export const other = (team: Team): Team => (team === "home" ? "away" : "home");
 export const clockLabel = (seconds: number) =>
   `${Math.floor(seconds / 60)
@@ -275,7 +356,7 @@ export function takeTimeout(before: State, team: Team): State {
   timeouts[team]--;
   return { ...before, timeouts };
 }
-export function nextPeriod(before: State, minutes: number): State {
+export function nextPeriod(before: State, minutes: number, secondHalfKicker: Team = "away"): State {
   if (
     before.ended ||
     before.overtime ||
@@ -289,6 +370,10 @@ export function nextPeriod(before: State, minutes: number): State {
     );
   return {
     ...before,
+    ...(before.quarter === 2 ? {
+      possession: secondHalfKicker, ball: 35, down: 1, distance: 10, goalToGo: false,
+      hash: "middle" as const, phase: "kickoff" as const, freeKick: false, pendingKickoff: 0,
+    } : {}),
     quarter: before.quarter + 1,
     clock: minutes * 60,
     timeouts: before.quarter === 2 ? { home: 3, away: 3 } : before.timeouts,
@@ -324,8 +409,16 @@ export function applyPlay(
   id: string = crypto.randomUUID(),
 ): Play {
   const p = clone(input);
+  if (p.throwaway && p.kind === "pass" && p.result === "incomplete") {
+    p.target = "";
+    p.airYards = null;
+  } else {
+    delete p.throwaway;
+  }
   let s: State = clone(before);
   const team = before.possession;
+  const beforeSnap = p.penalties?.some((f) => f.timing === "before");
+  if (beforeSnap) p.elapsed = 0;
   if (before.ended) throw new Error("Das Spiel ist beendet.");
   for (const n of [p.yards, p.elapsed, p.returnSpot])
     if (!Number.isInteger(n)) throw new Error("Ganze Zahlen eingeben.");
@@ -562,9 +655,7 @@ export function applyPlay(
     } else
       switchTo(
         other(team),
-        p.kind === "fieldgoal" && p.result === "missed" && !p.kickSpotOverride
-          ? Math.max(20, 100 - before.ball)
-          : p.returnSpot,
+        effectiveReturnSpot(p, before),
       );
     s.freeKick = false;
   }
@@ -700,7 +791,7 @@ export function applyPlay(
   const deferred: Penalty[] = [];
   const otHandled = new Set<Penalty>();
   for (const f of fouls) {
-    if (!before.overtime || f.status === "declined") continue;
+    if (!before.overtime || f.status === "declined" || f.timing === "before") continue;
     if (f.afterChange && !otChanged)
       throw new Error(
         "Foul nach Ballwechsel benötigt einen Return oder Turnover.",
@@ -726,7 +817,7 @@ export function applyPlay(
     (f) => !otHandled.has(f) && f.status === "offsetting",
   );
   const nullified =
-    offset ||
+    beforeSnap || offset ||
     fouls.some(
       (f) =>
         !otHandled.has(f) &&
@@ -790,34 +881,34 @@ export function applyPlay(
       throw new Error(
         "Strafe endet an einer Goalline. Half-Distance oder Safety wählen.",
       );
-    const live = f.timing === "live";
-    const lineToGain = live
+    const affectsDown = f.timing !== "dead";
+    const lineToGain = affectsDown
       ? before.ball + before.distance
       : s.ball + s.distance;
     s.ball = next;
     s.possession = owner;
     if (before.phase !== "scrimmage") {
-      if (live) s.phase = before.phase;
+      if (affectsDown) s.phase = before.phase;
       if (before.phase === "try" && f.team === team && f.mode === "loss") {
         s.phase = "kickoff";
         s.ball = 35;
       }
       continue;
     }
-    if (live && !touchdown) s.phase = "scrimmage";
+    if (affectsDown && !touchdown) s.phase = "scrimmage";
     if (f.mode === "first" || next >= lineToGain) {
       if (f.team !== owner) penaltyFirstDowns++;
       newSeries(s);
     } else {
       s.distance = Math.min(100 - next, lineToGain - next);
-      if (live) {
+      if (affectsDown) {
         if (f.mode === "repeat") s.down = before.down;
         else if (f.mode === "loss") s.down = before.down + 1;
         if (s.down > 4) switchTo(other(owner), 100 - next);
       }
     }
-    if (live && f.team === team) firstDown = false;
-    if (live && penaltyFirstDowns && !(firstDown || touchdown))
+    if (affectsDown && f.team === team) firstDown = false;
+    if (affectsDown && penaltyFirstDowns && !(firstDown || touchdown))
       conversionEligible = false;
   }
   // The official's untimed-down ruling is explicit, since enforcement exceptions matter.
@@ -849,6 +940,13 @@ export function applyPlay(
     if (s.ball <= 0 || s.ball >= 100)
       throw new Error("OT-Strafe: Half Distance prüfen.");
     newSeries(s);
+  }
+  // A fresh play clock starts at the configured interval for the next snap.
+  delete s.playClock;
+  if (s.phase !== before.phase || s.phase === "kickoff" || s.overtime?.series !== before.overtime?.series) {
+    s.hash = "middle";
+  } else if (s.possession !== before.possession && s.hash && s.hash !== "middle") {
+    s.hash = s.hash === "left" ? "right" : "left";
   }
   return {
     ...p,
