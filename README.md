@@ -27,7 +27,8 @@ Die Oberfläche unterstützt Deutsch und Englisch. Beim ersten Start folgt die A
 - Down, Distanz, Ballbesitz und Spielphase werden nach jedem Spielzug fortgeführt. Neue Spiele beginnen mit dem Kickoff. Die gegnerische Defense lässt sich demselben Spielzug wie der eigene Offense-Call zuordnen.
 - Dashboard: Team-/Spielerwerte, Conversions, Red Zone, NCAA Pass Efficiency, Richtungs-Splits, Air Yards/YAC, Coaching-Metriken.
 - Offense-/Defense-Startseite, editierbare Playbooks, Personnel und Teambegriffe, Halbzeitfilter und Halftime-Vergleich.
-- Spieler hinzufügen sowie Name/Position bearbeiten, Clubfarben via Hex/Farbwähler, JPEG-/PNG-Logo, Tag-/Nachtmodus.
+- Team- und Spielerprofile im Kader anlegen. Über einen Einladungslink kann ein Spieler sein Profil ausfüllen und per Link zur Aufnahme ins Team zurücksenden. Das gewählte Spielerprofil ist bei der Erfassung abrufbar.
+- Clubfarben via Hex/Farbwähler, JPEG-/PNG-Logo, Tag-/Nachtmodus.
 - Spielstand, Uhren, Down, Distanz, Hashmark und Ballposition direkt auf der Erfassungsseite bearbeiten. Bei Feldpositionen OWN oder OPP wählen. Yards über +/−1, 5, 10, 20 oder 50 addieren. Spielzugnotiz, Zeitmessung und Speichern bleiben in der unteren Leiste erreichbar.
 - Timeouts mit Team, Quarter und verbleibender Spielzeit stehen im Spielzugprotokoll.
 - Verlauf filtern und frühere Plays mit Begründung korrigieren. Folgespielzüge werden atomar neu berechnet; unvereinbare Folgen blockieren die Änderung. Revisionen im JSON-Export.

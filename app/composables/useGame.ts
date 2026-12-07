@@ -23,13 +23,11 @@ import {
   STORAGE_KEY,
   RECOVERY_KEY,
   type GameSnapshot,
+  type StoredPlayer,
 } from "#shared/storage";
-export interface Player {
-  number: string;
-  name: string;
-  position: string;
-  team: "home" | "away";
-}
+import { emptyProfileDirectory, createInvite, invitedRosterPlayer, type PlayerProfile, type ProfileDirectory, type TeamProfile } from "#shared/profiles";
+import type { Team } from "#shared/game";
+export type Player = StoredPlayer;
 export function useGame() {
   const isDemo = useState("isDemo", () => true);
   const storageError = ref("");
@@ -61,6 +59,7 @@ export function useGame() {
     accent: "#f4f2eb",
     logo: "",
   }));
+  const profiles = useState("profiles", emptyProfileDirectory);
   const roster = useState<Player[]>("roster", () => [
     { number: "12", name: "Max Weber", position: "QB", team: "home" },
     { number: "22", name: "Leon Fischer", position: "RB", team: "home" },
@@ -92,6 +91,7 @@ export function useGame() {
     plays: plays.value,
     club: club.value,
     roster: roster.value,
+    profiles: profiles.value,
     override: override.value,
     playbook: playbook.value,
     settings: settings.value,
@@ -104,6 +104,7 @@ export function useGame() {
       revisions.value = saved.revisions;
       club.value = saved.club;
       roster.value = saved.roster;
+      profiles.value = saved.profiles ?? emptyProfileDirectory();
       override.value = saved.override;
       playbook.value = saved.playbook;
       settings.value = saved.settings;
@@ -214,6 +215,7 @@ export function useGame() {
       plays,
       club,
       roster,
+      profiles,
       override,
       playbook,
       settings,
@@ -238,6 +240,59 @@ export function useGame() {
       override.value = null;
     });
     return play;
+  }
+  async function changeProfiles<T>(edit: (next: GameSnapshot, directory: ProfileDirectory) => T): Promise<T> {
+    function commit() {
+      if (!ready.value || storageBlocked || storageError.value) {
+        throw new Error(storageError.value || "Profildaten konnten nicht gespeichert werden.");
+      }
+      const current = snapshot();
+      let saved: string | null;
+      try { saved = localStorage.getItem(STORAGE_KEY); }
+      catch { throw new Error("Profildaten konnten nicht gespeichert werden."); }
+      // A returned link may open in a second tab before it receives a roster update.
+      const next = parseSnapshot(saved ?? current, current);
+      const directory = next.profiles ?? emptyProfileDirectory();
+      next.profiles = directory;
+      const result = edit(next, directory);
+      const serialized = JSON.stringify(next);
+      try { localStorage.setItem(STORAGE_KEY, serialized); }
+      catch { throw new Error("Profildaten konnten nicht gespeichert werden."); }
+      applySnapshot(next);
+      broadcast(serialized);
+      return result;
+    }
+    const locks = globalThis.navigator?.locks;
+    return locks ? locks.request("midfield-profile-changes", commit) : commit();
+  }
+  function saveTeamProfile(team: Team, name: string, short: string, profile: TeamProfile) {
+    return changeProfiles((next, directory) => {
+      if (!name.trim() || name.length > 200 || !short.trim() || short.length > 4 ||
+        profile.city.length > 80 || profile.league.length > 80) throw new Error("Teamprofil prüfen.");
+      next.club[team === "home" ? "name" : "opponent"] = name.trim();
+      next.club[team === "home" ? "short" : "opponentShort"] = short.trim();
+      directory.teams[team] = { city: profile.city.trim(), league: profile.league.trim() };
+    });
+  }
+  function invitePlayer(team: Team) {
+    return changeProfiles((next, directory) => {
+      if (!next.club[team === "home" ? "name" : "opponent"].trim()) throw new Error("Teamprofil prüfen.");
+      if (directory.invites.length >= 500) throw new Error("Zu viele offene Einladungen.");
+      const invite = createInvite(team);
+      directory.invites.push(invite);
+      return invite;
+    });
+  }
+  function revokeInvite(id: string) {
+    return changeProfiles((_next, directory) => {
+      directory.invites = directory.invites.filter((invite) => invite.id !== id);
+    });
+  }
+  function acceptProfile(id: string, profile: PlayerProfile) {
+    return changeProfiles((next, directory) => {
+      next.roster.push(invitedRosterPlayer(directory, next.roster, id, profile));
+      directory.invites = directory.invites.filter((invite) => invite.id !== id);
+    });
   }
   function undo() {
     if (canUndoControl.value) throw new Error("Zuerst die letzte Spielkontrolle zurücknehmen.");
@@ -403,6 +458,11 @@ export function useGame() {
     state,
     club,
     roster,
+    profiles,
+    saveTeamProfile,
+    invitePlayer,
+    revokeInvite,
+    acceptProfile,
     homeStats,
     awayStats,
     status,

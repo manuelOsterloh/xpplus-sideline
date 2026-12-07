@@ -1,3 +1,4 @@
+import { profileMessages } from "./messages-profiles";
 import { deOverrides } from "./messages-de";
 import { appMessages } from "./messages-app";
 import { componentMessages } from "./messages-components";
@@ -18,7 +19,7 @@ export function preferredLanguage(
   return "de";
 }
 
-const english = { ...componentMessages, ...appMessages };
+const english = { ...componentMessages, ...appMessages, ...profileMessages };
 export function translate(
   locale: MidfieldLocale,
   source: string,

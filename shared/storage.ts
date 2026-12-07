@@ -2,10 +2,13 @@ import type { GameAdjustment } from "./play-log";
 import { labels, type Play, type State } from "./game";
 import { categories, type CallEntry } from "./playbook";
 
+import { validProfileDirectory, type ProfileDirectory } from "./profiles";
+
 export const STORAGE_KEY = "xp-sideline-v1";
 export const RECOVERY_KEY = "xp-sideline-recovery";
 export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
 export interface StoredPlayer {
+  bio?: string;
   number: string;
   name: string;
   position: string;
@@ -33,6 +36,7 @@ export interface GameSnapshot {
     logo: string;
   };
   roster: StoredPlayer[];
+  profiles?: ProfileDirectory;
   override: State | null;
   playbook: CallEntry[];
   settings: { night: boolean; quarterMinutes: number; playClock: number };
@@ -283,6 +287,8 @@ export function parseSnapshot(
       ? value.override
       : (value.state ?? null),
   } as unknown as GameSnapshot;
+  if (value.profiles === undefined) delete next.profiles;
+  else requireValue(validProfileDirectory(value.profiles), "Teamprofile");
   requireValue(typeof next.isDemo === "boolean", "Demo-Kennzeichnung");
   requireValue(
     next.override === null || validState(next.override),
@@ -317,7 +323,7 @@ export function parseSnapshot(
           text(p.number, 3) &&
           /^\d{1,3}$/.test(p.number) &&
           text(p.name, 200) &&
-          text(p.position, 50),
+          text(p.position, 50) && (p.bio === undefined || text(p.bio, 240)),
       ),
     "Kader",
   );

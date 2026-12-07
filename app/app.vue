@@ -61,6 +61,7 @@ import {
   type Team,
   type TryChoice,
 } from "#shared/game";
+import { playerPositions } from "#shared/profiles";
 import type { GameSnapshot } from "#shared/storage";
 import { MAX_BACKUP_BYTES } from "#shared/storage";
 import { categories, describeCall } from "#shared/playbook";
@@ -309,7 +310,9 @@ function trapFocus(event: KeyboardEvent) {
     first.focus();
   }
 }
+const profileHash = ref("");
 const newPlayer = reactive({
+  bio: "",
   number: "",
   name: "",
   position: "WR",
@@ -463,6 +466,7 @@ function notify(message: string) {
 }
 function keyboard(event: KeyboardEvent) {
   if (
+    profileHash.value ||
     drawer.value ||
     reviewing.value ||
     (conversionOpen.value || returnSpotOpen.value) ||
@@ -495,6 +499,7 @@ function navigate(id: string) {
 }
 function readLocation() {
   const id = location.hash.slice(1);
+  profileHash.value = /^midfield-(?:invite|player)=/.test(id) ? location.hash : "";
   page.value = nav.some((n) => n.id === id) ? id : "live";
   drawer.value = null;
   menuOpen.value = false;
@@ -1028,7 +1033,7 @@ function newMatch(demo = false) {
 }
 function editPlayer(p: (typeof roster.value)[number]) {
   editingPlayer.value = { number: p.number, team: p.team };
-  Object.assign(newPlayer, p);
+  Object.assign(newPlayer, { bio: "", ...p });
   showPlayerForm.value = true;
 }
 function addPlayer() {
@@ -1046,6 +1051,7 @@ function addPlayer() {
     if (current) {
       current.name = newPlayer.name.trim();
       current.position = newPlayer.position;
+      current.bio = newPlayer.bio.trim();
     }
     editingPlayer.value = null;
     showPlayerForm.value = false;
@@ -1060,9 +1066,11 @@ function addPlayer() {
     rosterError.value = "Diese Trikotnummer ist bereits vergeben.";
     return;
   }
-  roster.value.push({ ...newPlayer, name: newPlayer.name.trim() });
+  if (roster.value.length >= 500) { rosterError.value = "Der Kader ist voll."; return; }
+  roster.value.push({ ...newPlayer, name: newPlayer.name.trim(), bio: newPlayer.bio.trim() });
   showPlayerForm.value = false;
   Object.assign(newPlayer, {
+    bio: "",
     number: "",
     name: "",
     position: "WR",
@@ -1082,7 +1090,18 @@ function advanceQuarter() {
 </script>
 
 <template>
+  <PlayerProfileLink
+    v-if="profileHash"
+    :key="profileHash"
+    :hash="profileHash"
+    :profiles="game.profiles.value"
+    :home="club.name"
+    :away="club.opponent"
+    :accept="game.acceptProfile"
+    @close="navigate('roster')"
+  />
   <div
+    v-else
     class="app-shell"
     :data-ready="game.ready.value"
     :data-offline-phase="offline.phase.value"
@@ -2586,6 +2605,7 @@ function advanceQuarter() {
                   rosterError = '';
                   editingPlayer = null;
                   Object.assign(newPlayer, {
+                    bio: '',
                     number: '',
                     name: '',
                     position: 'WR',
@@ -2612,19 +2632,7 @@ function advanceQuarter() {
                 >{{ t("Position")
                 }}<select v-model="newPlayer.position">
                   <option
-                    v-for="pos in [
-                      'QB',
-                      'RB',
-                      'WR',
-                      'TE',
-                      'OL',
-                      'DL',
-                      'LB',
-                      'CB',
-                      'S',
-                      'K',
-                      'P',
-                    ]"
+                    v-for="pos in playerPositions"
                     :key="pos"
                   >
                     {{ pos }}
@@ -2636,6 +2644,7 @@ function advanceQuarter() {
                   <option value="home">{{ club.short }}</option>
                   <option value="away">{{ club.opponentShort }}</option>
                 </select></label
+              ><label>{{ t("Kurzprofil (optional)") }}<input v-model="newPlayer.bio" maxlength="240" /></label
               ><button class="button primary" @click="addPlayer">
                 {{ t("Speichern") }}
               </button>
@@ -2664,6 +2673,15 @@ function advanceQuarter() {
                     rosterCount(roster.filter((p) => p.team === team).length)
                   }}</span>
                 </h3>
+                <TeamProfilePanel
+                  :team="team"
+                  :name="team === 'home' ? club.name : club.opponent"
+                  :short="team === 'home' ? club.short : club.opponentShort"
+                  :profiles="game.profiles.value"
+                  :save-profile="game.saveTeamProfile"
+                  :create-invitation="game.invitePlayer"
+                  :revoke-invitation="game.revokeInvite"
+                />
                 <div
                   v-if="!roster.some((p) => p.team === team)"
                   class="empty-state"
@@ -2680,7 +2698,7 @@ function advanceQuarter() {
                   <span class="jersey">{{ p.number }}</span>
                   <div>
                     <strong>{{ p.name }}</strong
-                    ><small>{{ p.position }}</small>
+                    ><small>{{ p.position }}{{ p.bio ? ' · ' + p.bio : '' }}</small>
                   </div>
                   <button
                     class="icon-button"

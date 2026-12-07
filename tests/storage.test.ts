@@ -347,6 +347,50 @@ test("saving a touchdown and optional conversion writes a single snapshot contai
   }
 });
 
+test("team profiles and single-use player invitations survive restore and update the roster together", async () => {
+  const { game, store, stop } = await gameHarness();
+  try {
+    await game.saveTeamProfile("away", "Berlin", "BER", { city: "Berlin", league: "GFL" });
+    const invite = await game.invitePlayer("away");
+    const exported = game.exportSnapshot();
+    game.restore(exported);
+    assert.equal(game.club.value.opponent, "Berlin");
+    assert.equal(game.profiles.value.teams.away?.league, "GFL");
+    const player = { number: "88", name: "Lee", position: "WR", bio: "Slot" };
+    const writes: string[] = [];
+    const write = store.setItem.bind(store);
+    store.setItem = (key, value) => { if (key === STORAGE_KEY) writes.push(value); write(key, value); };
+    await game.acceptProfile(invite.id, player);
+    assert.equal(writes.length, 1);
+    const accepted = game.previewRestore(writes[0]!);
+    assert.deepEqual(accepted.roster.at(-1), { ...player, team: "away" });
+    assert.equal(accepted.profiles?.invites.length, 0);
+    await assert.rejects(() => game.acceptProfile(invite.id, player), /nicht offen/);
+    game.restore(JSON.stringify(snapshot()));
+    assert.deepEqual(game.profiles.value, { teams: {}, invites: [] });
+    assert.equal(game.roster.value.some((p) => p.number === "88"), false);
+  } finally { stop(); }
+});
+
+test("an acceptance can be retried after a failed write and a revoked invitation cannot be used from a stale tab", async () => {
+  const { game, store, stop } = await gameHarness();
+  try {
+    const invite = await game.invitePlayer("home");
+    const player = { number: "80", name: "A. Green", position: "WR", bio: "" };
+    store.failKey = STORAGE_KEY;
+    await assert.rejects(() => game.acceptProfile(invite.id, player), /nicht gespeichert/);
+    assert.equal(game.profiles.value.invites.length, 1);
+    assert.equal(game.roster.value.some((p) => p.number === "80"), false);
+    store.failKey = "";
+    await game.acceptProfile(invite.id, player);
+    const second = await game.invitePlayer("home");
+    const otherTab = JSON.parse(store.getItem(STORAGE_KEY)!);
+    otherTab.profiles.invites = [];
+    store.setItem(STORAGE_KEY, JSON.stringify(otherTab));
+    await assert.rejects(() => game.acceptProfile(second.id, { ...player, number: "82" }), /nicht offen/);
+  } finally { stop(); }
+});
+
 test("timeouts undo in order before earlier plays and each intermediate backup remains restorable", async () => {
   const { game, stop } = await gameHarness();
   try {

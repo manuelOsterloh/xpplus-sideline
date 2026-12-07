@@ -3,11 +3,12 @@ import { ChevronDown, Check } from "@lucide/vue";
 const { t } = useMidfieldI18n();
 const props = defineProps<{
   modelValue: string;
-  players: { number: string; name: string; position: string }[];
+  players: { number: string; name: string; position: string; bio?: string }[];
   label: string;
   preferred?: string[];
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
+const selectedPlayer = computed(() => props.players.find((p) => p.number === props.modelValue));
 const choices = computed(() => {
   const sorted = [...props.players].sort((a, b) => {
     const rank = (p: typeof a) => {
@@ -63,5 +64,16 @@ const choices = computed(() => {
         </option>
       </select>
     </div>
+    <details v-if="selectedPlayer" :key="selectedPlayer.number" class="selected-profile">
+      <summary>{{ t("Spielerprofil") }} · #{{ selectedPlayer.number }}</summary>
+      <strong>{{ selectedPlayer.name }}</strong> · {{ selectedPlayer.position }}
+      <p v-if="selectedPlayer.bio">{{ selectedPlayer.bio }}</p>
+    </details>
   </div>
 </template>
+<style scoped>
+.selected-profile { grid-column: 1 / -1; color: var(--ink); font-size: .82rem; padding: .2rem .1rem; }
+.selected-profile summary { cursor: pointer; color: var(--muted); font-weight: 650; }
+.selected-profile[open] summary { margin-bottom: .35rem; }
+.selected-profile p { margin: .25rem 0 0; overflow-wrap: anywhere; }
+</style>
