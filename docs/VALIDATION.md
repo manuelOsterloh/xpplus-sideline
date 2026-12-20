@@ -1,5 +1,14 @@
 # Prüfprotokoll
 
+## Lokaler Stand vom 13. Dezember 2026
+
+- 330 Unit-Tests, TypeScript für App und Tests sowie der statische Produktionsbuild waren erfolgreich.
+- 176 Browserprüfungen in Chromium und WebKit bestanden im vollständigen Durchlauf vor den letzten Ergänzungen. Zusätzlich liefen acht Prüfungen zur Datenrettung und zwei für Kickoffs ins Aus erfolgreich.
+- Das beschleunigte Offline-Spiel über vier Viertel und drei Overtimes mit geschlossenem Spieltab zur Halbzeit bestand in beiden Engines. Der zusätzliche Lauf mit echten Pausen wurde nach dem ersten Viertel während Q2 beendet.
+- Für eine Gerätefreigabe bleiben Tests am realen Spielfeldrand und auf der installierten Tablet-App offen.
+
+## Frühere Prüfungen vom Oktober 2026
+
 Stand: 12. Oktober 2026. Lokaler Nuxt-Prototyp, keine Freigabe für offiziellen Wettkampfbetrieb.
 
 ## Automatische Prüfungen

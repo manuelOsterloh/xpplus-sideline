@@ -102,19 +102,6 @@
 .app-shell .scoreboard :where(h2, button, .clock-control, .score-numbers) {
   color: var(--on-primary);
 }
-.app-shell .scoreboard .score-numbers {
-  font-variant-numeric: tabular-nums;
-}
-.app-shell .score-team h2 button {
-  text-align: inherit;
-  min-height: 44px;
-}
-.app-shell .team-logo {
-  color: var(--on-primary);
-}
-.app-shell .team-logo svg {
-  opacity: 0.85;
-}
 .app-shell .panel {
   border: 1px solid var(--line);
   box-shadow: none;
@@ -222,9 +209,6 @@
   background: var(--club-primary);
   border-color: var(--club-primary);
 }
-.app-shell .section-number {
-  display: none;
-}
 .app-shell .call-summary {
   color: var(--muted);
   border-color: var(--line);
@@ -242,14 +226,6 @@
 .app-shell .quick-yards button.selected {
   color: var(--on-primary);
   background: var(--club-primary);
-}
-.app-shell .save-play-row {
-  border-color: var(--line);
-  background: var(--surface-soft);
-  color: var(--ink);
-}
-.app-shell .save-play-row .auto-label {
-  color: var(--muted);
 }
 .quick-player {
   display: grid;
@@ -381,18 +357,6 @@
 .app-shell .setup-tools .panel small {
   color: var(--muted);
 }
-.app-shell .metric-card {
-  border-radius: 12px;
-  border-color: var(--line);
-  box-shadow: none;
-}
-.app-shell .metric-card:first-child {
-  background: var(--club-primary);
-  color: var(--on-primary);
-}
-.app-shell .metric-card:first-child :where(span, small, div, p) {
-  color: var(--on-primary);
-}
 .app-shell :where(.drawer, .review-dialog) {
   color: var(--ink);
   background: var(--surface);
@@ -422,7 +386,7 @@
   background: var(--surface);
 }
 .app-shell
-  :where(
+  :is(
     .ruling-hint,
     .ruling-card p,
     .ruling-grid label,
@@ -430,24 +394,16 @@
   ) {
   color: var(--muted);
 }
-.app-shell .table-scroll table {
+.app-shell .ruling-card p, .app-shell .ruling-hint {
   color: var(--ink);
+  font-size: 14px;
 }
-.app-shell .table-scroll :where(th, td) {
+.app-shell .ruling-card :is(input:not([type="checkbox"]), select, .remove-rule) {
+  color: var(--ink);
+  background: var(--surface);
   border-color: var(--line);
 }
-.app-shell .table-scroll th {
-  background: var(--surface-soft);
-}
-.app-shell .roster-player {
-  border-color: var(--line);
-}
-.app-shell .roster-player :where(strong, h3) {
-  color: var(--ink);
-}
-.app-shell .roster-player small {
-  color: var(--muted);
-}
+.app-shell .ruling-card input[type="checkbox"] { accent-color: var(--club-primary); }
 .storage-alert {
   display: flex;
   flex-wrap: wrap;
@@ -526,9 +482,6 @@
   .native-live .subtle-button {
     min-height: 44px;
   }
-  .native-live .score-team {
-    padding-block: 6px;
-  }
   .native-live .scoreboard {
     min-height: 72px;
   }
@@ -592,20 +545,6 @@
   .app-shell .page-heading h1 {
     font-size: 25px;
   }
-  .app-shell .dashboard-toolbar {
-    gap: 10px;
-  }
-  .app-shell .dashboard-toolbar > .segmented {
-    min-width: 0;
-  }
-  .app-shell .half-toggle {
-    width: 100%;
-  }
-  .app-shell .half-toggle button {
-    min-width: 0;
-    padding: 8px;
-    font-size: 12px;
-  }
   .app-shell .panel-heading {
     gap: 10px;
   }
@@ -615,8 +554,7 @@
     transform: none;
   }
 }
-.app-shell .segmented button.selected,
-.app-shell .history-filters button.selected {
+.app-shell .segmented button.selected {
   background: var(--club-primary);
   color: var(--on-primary);
   box-shadow: none;
@@ -675,27 +613,4 @@
 }
 .native-live .capture-details {
   padding-bottom: 4px;
-}
-.app-shell .comparison-row span,
-.app-shell .efficiency-row {
-  color: var(--muted);
-  font-size: 12px;
-}
-.app-shell .table-note,
-.app-shell .table-secondary {
-  color: var(--muted);
-  font-size: 12px;
-}
-.app-shell .table-scroll th {
-  color: var(--muted);
-  font-size: 11px;
-}
-.app-shell .table-scroll td {
-  color: var(--ink);
-  font-size: 13px;
-}
-.app-shell .halftime-grid :where(span, small, p) {
-  opacity: 1;
-  color: var(--on-accent);
-  font-size: 12px;
 }

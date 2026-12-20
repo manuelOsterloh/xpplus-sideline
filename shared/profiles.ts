@@ -37,9 +37,12 @@ export const emptyProfileDirectory = (): ProfileDirectory => ({
   teams: {},
   invites: [],
 });
-type IncomingProfile =
-  | { kind: "invite"; id: string; teamName: string }
-  | { kind: "player"; id: string; player: PlayerProfile };
+export interface ProfileReply {
+  kind: "player";
+  id: string;
+  player: PlayerProfile;
+}
+type IncomingProfile = { kind: "invite"; id: string; teamName: string } | ProfileReply;
 const validInviteId = (id: unknown): id is string =>
   typeof id === "string" && /^[\da-f]{32}$/i.test(id);
 const isText = (value: unknown, length: number): value is string =>
@@ -111,6 +114,9 @@ export function readProfileHash(hash: string): IncomingProfile | null {
   const invalid = () => new Error("Dieser Profillink ist ungültig.");
   if (hash.length > 8000) throw invalid();
   const fields = new URLSearchParams(hash.slice(1));
+  if (fields.has("midfield-invite") && fields.has("midfield-player")) throw invalid();
+  for (const field of ["midfield-invite", "midfield-player", "team", "name", "number", "position", "bio"])
+    if (fields.getAll(field).length > 1) throw invalid();
   if (fields.has("midfield-invite")) {
     const id = fields.get("midfield-invite");
     const teamName = fields.get("team");
@@ -128,6 +134,29 @@ export function readProfileHash(hash: string): IncomingProfile | null {
   if (!validInviteId(id) || !validPlayerProfile(player)) throw invalid();
   return { kind: "player", id, player };
 }
+/** An installed app may have different storage from the browser that opened
+ * a message. Read the reply locally without following the pasted URL. */
+export function readProfileReply(value: string, appUrl: string, directory: ProfileDirectory, team: Team) {
+  const invalid = () => new Error("Bitte den vollständigen Profillink des Spielers einfügen.");
+  if (!value.trim() || value.length > 10000) throw invalid();
+  let reply: IncomingProfile | null;
+  try {
+    const url = new URL(value.trim());
+    const base = new URL(appUrl);
+    if (url.origin !== base.origin || url.pathname !== base.pathname || url.username || url.password)
+      throw invalid();
+    reply = readProfileHash(url.hash);
+  } catch {
+    throw invalid();
+  }
+  if (reply?.kind !== "player") throw invalid();
+  const id = reply.id;
+  const invitation = directory.invites.find((invite) => invite.id === id);
+  if (!invitation) throw new Error("Diese Einladung ist auf diesem Gerät nicht offen.");
+  if (invitation.team !== team) throw new Error("Dieser Profillink gehört zum anderen Team.");
+  return reply;
+}
+
 export function invitedRosterPlayer(
   directory: ProfileDirectory,
   roster: { team: Team; number: string }[],

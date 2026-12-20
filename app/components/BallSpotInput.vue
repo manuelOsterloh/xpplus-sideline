@@ -7,6 +7,7 @@ const props = withDefaults(
     min?: number;
     max?: number;
     slider?: boolean;
+    left?: boolean;
   }>(),
   { min: 1, max: 99 },
 );
@@ -18,7 +19,7 @@ const side = computed(() =>
   spot.value === 50 ? atMidfieldSide.value : spot.value < 50 ? "OWN" : "OPP",
 );
 const yards = computed(() => Math.min(spot.value, 100 - spot.value));
-const preview = ref<number | null>(null);
+const { position, events: sliderEvents } = useSpotSlider(() => spot.value, (value) => emit("update:modelValue", value));
 function setSide(next: "OWN" | "OPP") {
   atMidfieldSide.value = next;
   emit(
@@ -60,25 +61,19 @@ function setYards(value: number) {
       </div>
     </div>
     <label v-if="slider" class="spot-slider">
-      <span>OWN</span>
+      <span>{{ left ? 'OPP' : 'OWN' }}</span>
       <input
+        :dir="left ? 'rtl' : 'ltr'"
         type="range"
         :min="min"
         :max="max"
-        :value="preview ?? spot"
+        :value="position"
         :aria-label="t('Ballspot korrigieren')"
-        :aria-valuetext="spotLabel(preview ?? spot)"
-        @input="preview = Number(($event.target as HTMLInputElement).value)"
-        @change="
-          emit(
-            'update:modelValue',
-            Number(($event.target as HTMLInputElement).value),
-          );
-          preview = null;
-        "
+        :aria-valuetext="spotLabel(position)"
+        v-on="sliderEvents"
       />
-      <output>{{ spotLabel(preview ?? spot) }}</output
-      ><span>OPP</span>
+      <output>{{ spotLabel(position) }}</output
+      ><span>{{ left ? 'OWN' : 'OPP' }}</span>
     </label>
   </div>
 </template>
@@ -93,11 +88,12 @@ function setYards(value: number) {
 }
 .ball-side button {
   min-height: 44px;
+  min-width: 44px;
   border-radius: 6px;
   padding: 0 9px;
   border: 1px solid var(--line);
   font: inherit;
-  font-size: 0.83rem;
+  font-size: 14px;
   font-weight: 700;
   color: var(--ink);
   background: var(--surface);
@@ -111,13 +107,13 @@ function setYards(value: number) {
   flex-wrap: nowrap;
   gap: 8px;
   padding: 4px 0;
-  font-size: 0.7rem;
+  font-size: 13px;
   font-weight: 700;
 }
 .spot-slider input {
   flex: 1;
   min-width: 50px;
-  min-height: 42px;
+  min-height: 44px;
   accent-color: var(--club-primary);
 }
 .spot-slider output {

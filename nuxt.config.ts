@@ -17,6 +17,7 @@ export default defineNuxtConfig({
     "~/assets/css/product.css",
     "~/assets/css/fieldline-shell.css",
     "~/assets/css/fieldline-capture.css",
+    "~/assets/css/fieldline-analysis.css",
   ],
   app: {
     head: {

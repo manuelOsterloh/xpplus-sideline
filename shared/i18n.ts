@@ -2,7 +2,7 @@ import { profileMessages } from "./messages-profiles";
 import { deOverrides } from "./messages-de";
 import { appMessages } from "./messages-app";
 import { componentMessages } from "./messages-components";
-import { translateDomain } from "./messages-domain";
+import { domainMessages, translateDomain } from "./messages-domain";
 
 export type MidfieldLocale = "de" | "en";
 export const languagePreferenceKey = "midfield-language";
@@ -19,7 +19,7 @@ export function preferredLanguage(
   return "de";
 }
 
-const english = { ...componentMessages, ...appMessages, ...profileMessages };
+const english = { ...domainMessages, ...componentMessages, ...appMessages, ...profileMessages };
 export function translate(
   locale: MidfieldLocale,
   source: string,
@@ -28,9 +28,7 @@ export function translate(
   const text =
     locale === "de"
       ? (Object.hasOwn(deOverrides, source) ? deOverrides[source]! : source)
-      : Object.hasOwn(english, source)
-        ? english[source]!
-        : translateDomain(source);
+      : translateDomain(source, english);
   return params
     ? text.replace(/\{(\w+)\}/g, (token, key: string) =>
         Object.hasOwn(params, key) ? String(params[key]) : token,

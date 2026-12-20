@@ -1,5 +1,9 @@
 # Produktqualität für die Kundendurchsicht
 
+Der aktuelle Stand vom 13. Dezember 2026 ist im [Prüfprotokoll](VALIDATION.md) und in der [Spieltagsanleitung](../README.md) dokumentiert. Die folgenden Messungen und Abhängigkeitsstände gehören zur früheren Präsentation.
+
+## Historischer Stand vom Oktober 2026
+
 Stand: 22. Oktober 2026 · unviber **Improve** · lokale Nuxt-App.
 
 Die App wurde für eine nachvollziehbare Kundenvorführung überarbeitet: zügige Erfassung, konsistente Ansichten und verlässlicher Umgang mit lokalen Daten. Das Ergebnis ist eine prüfbare Präsentationsversion, keine Produktions-, NCAA- oder Barrierefreiheitszertifizierung.

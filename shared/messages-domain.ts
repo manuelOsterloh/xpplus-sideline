@@ -1,6 +1,15 @@
 // Keep stored values and the rule engine's messages stable across language changes.
 // Translate them at the UI boundary, including errors raised while reading older backups.
-const messages: Record<string, string> = {
+export const domainMessages: Record<string, string> = {
+  "Angaben zum Zusatzversuch prüfen.": "Check the conversion details.",
+  "Team-Kick nur bei erfolglosem Kick.": "Only unsuccessful kicks can be charged to the team.",
+  "Recovery nach Block prüfen.": "Check who recovered the blocked kick.",
+  "Lauf nach Block muss an oder hinter der Line beginnen.": "The run after a block must start at or behind the line of scrimmage.",
+  "Fair Catch Kick nur direkt nach einem Fair Catch möglich.": "A Fair Catch Kick is only available immediately after a fair catch.",
+  "Fair Catch Kick erst ab der Saison 2026 möglich.": "Fair Catch Kicks are available from the 2026 season.",
+  "Spielzug oder Spielsituation prüfen.": "Check the play and game situation.",
+  "Dieser Spielzug wurde in einem anderen Tab geändert. Review erneut öffnen.": "Another tab changed this play. Reopen the review.",
+  Entwurf: "Draft",
   Lauf: "Run",
   Strafe: "Penalty",
   Extrapunkt: "Extra point",
@@ -35,6 +44,10 @@ const messages: Record<string, string> = {
     "Record laterals on a run or a completed pass.",
   "Lateral-Spieler und Yards ergänzen.":
     "Enter the player and yards for the lateral.",
+  "Muff: Erste Berührung jenseits der Line erfassen.": "Muff: record first contact beyond the line of scrimmage.",
+  "Beim Muff erste Berührung und Endpunkt verwenden.": "For a muff, use the first touch and end spot.",
+  "Erste Berührung prüfen.": "Check the spot of the first touch.",
+  "Recovery-Team auswählen.": "Select the team that recovered the ball.",
   "Onside-Recovery zuordnen.":
     "Select the team that recovered the onside kick.",
   "Muff: Recovery des kickenden Teams jenseits der Line erfassen.":
@@ -70,6 +83,7 @@ const messages: Record<string, string> = {
   "Review-Grund ergänzen.": "Enter a reason for the correction.",
   "Spielsituation prüfen: Ballspot 1–99, Down 1–4, gültige Distanz und Quarterzeit.":
     "Check the game situation. Enter a ball spot from 1–99, a down from 1–4, a valid distance and a valid quarter time.",
+  "Raumgewinn für diesen Spielzug direkt eingeben.": "Enter the yardage for this play directly.",
 
   "Lokal gespeichert": "Saved on this device",
   "Nicht gespeichert": "Not saved",
@@ -104,6 +118,9 @@ const messages: Record<string, string> = {
 const backupFields: Record<string, string> = {
   "Datei ist zu groß": "file is too large",
   "Dateiformat oder Version": "file format or version",
+  "Spiel-ID": "game ID",
+  Entwurf: "draft",
+  Spieldatum: "game date",
   Spielzüge: "plays",
   "Demo-Kennzeichnung": "demo flag",
   Spielsituation: "game situation",
@@ -112,14 +129,21 @@ const backupFields: Record<string, string> = {
   Clubfarben: "club colors",
   Clublogo: "club logo",
   Kader: "roster",
+  "doppelte Spielerkennung": "duplicate player identity",
   "doppelte Trikotnummern": "duplicate jersey numbers",
   Einstellungen: "settings",
   Playbook: "playbook",
   Spielkorrekturen: "game adjustments",
   "Review-Verlauf": "review history",
+  "offene Ballposition": "pending ball spot",
+  Saison: "season",
+  Spielarchiv: "game archive",
+  Archivspiel: "archived game",
+  "doppelte Archivspiele": "duplicate archived games",
+  Teamprofile: "team profiles",
 };
 
-export function translateDomain(source: string): string {
+export function translateDomain(source: string, messages = domainMessages): string {
   if (Object.hasOwn(messages, source)) return messages[source]!;
   const backup =
     /^Sicherung ungültig: (.+)\. Die vorhandenen Daten bleiben erhalten\.$/.exec(

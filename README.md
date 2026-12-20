@@ -1,57 +1,86 @@
 # MIDFIELD
 
-Tabletoptimierter American-Football-Scoring-Prototyp mit Nuxt **4.6.1**, Vue 3 und TypeScript. Flat Design, drei Clubfarben, Fokusmodus, Play-by-Play-Erfassung und direkt abgeleitete Statistiken. Keine Tarifstufen.
+Mit MIDFIELD erfasst ein Stats-Team American Football direkt an der Sideline. Die Tablet-App berechnet den nächsten Spielstand, aktualisiert die Analyse nach jedem Spielzug und funktioniert nach der Einrichtung auch ohne Netz. Sie läuft auf Nuxt **4.7.1**, Vue 3 und TypeScript.
 
-## Lokal starten
+Beim ersten Öffnen startet ein synthetisches Demospiel. Über **DE / EN** wechselst du zwischen Deutsch und Englisch. Die Auswahl bleibt auf dem Gerät. Namen, eigene Playcalls und Notizen bleiben so erhalten, wie du sie eingegeben hast.
 
-Node 22.23.1 wurde verwendet (Nuxt CLI benötigt Node 22.21+ oder eine unterstützte neuere Linie).
+Über das Profilsymbol oben kannst du ein lokales Profil erstellen und dich anmelden. Dein Name steht dann bei neu erfassten Spielzügen im Verlauf und im CSV. Die Anmeldung gilt bis zum Abmelden oder Neuladen. Alle am Gerät arbeiten am selben Spiel, auch ohne Anmeldung. Die Zugangsdaten gehören nicht zur Spielsicherung.
+
+## Vor dem Spiel
+
+1. **Tablet einrichten.** Die produktiv gebaute App einmal über HTTPS öffnen. Auf dem [iPad in Safari](https://support.apple.com/de-at/guide/ipad/ipad8f1f7a29/ipados) über „Teilen“ zum Home-Bildschirm hinzufügen und „Als Web-App öffnen“ aktivieren. Auf [Android in Chrome](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=de) im Menü die Installation wählen.
+2. **Offline testen.** Die App vom neuen Symbol aus online öffnen. Auf die Offline-Anzeige tippen und **Paket prüfen** wählen. „Offline bereit“ abwarten. Anschließend ohne Netz schließen und wieder öffnen. Für Spiel und Sicherungen immer dieselbe installierte Ansicht verwenden.
+3. **Club vorbereiten.** In den Einstellungen Clubnamen, Kürzel, Logo und drei Farben festlegen. Im **Kader** per CSV, Nummer oder Einladung Spieler ergänzen. Unter **Playbook** Begriffe einfügen und vorbereitete Kombinationen als **Vorlagen** speichern. Die ersten vier Vorlagen jeder Seite stehen direkt über der Begriffsauswahl.
+4. **Spiel anlegen.** Unter **Spiel → Neues Spiel** Gegner, Datum, Saison, Quarterlänge und kickendes Team wählen. Beispielspieler lassen sich abwählen. Die Demo bleibt außerhalb der Saisonbilanz.
+
+## An der Sideline
+
+| Aufgabe | Schnellster Weg |
+| --- | --- |
+| Lauf oder Pass | Spieltyp antippen, Nummer und Ergebnis wählen, Yards eingeben und speichern. Die untere Leiste zeigt den aktuellen und den voraussichtlichen nächsten Down. |
+| Nummer fehlt | Über **Alle** die Nummer eingeben, den Namen später im Kader ergänzen. Bei einem Nummernwechsel den bestehenden Eintrag bearbeiten. |
+| Ballposition statt Yards | **Spot** wählen. Nach dem Speichern die nächste Position aus Sicht der bisherigen Offense bestätigen. Erst dann fließt der Spielzug in die Bilanz ein. |
+| Feld drehen | Unter **Spielfeld** die Richtung des Teams wählen. Die Ansicht folgt Ballbesitz und Seitenwechseln bis zum Ende der Halbzeit. Für die nächste Hälfte und jede Overtime die Richtung neu wählen. |
+| Zeit erfassen | Unter **Tablet** Stoppuhr oder Endzeit wählen. Die Stoppuhr schätzt die Dauer. Für die Stadionuhr genügen drei oder vier Ziffern, etwa `412` für 04:12. Eine bestätigte Null ist eine gemessene Zeit. |
+| Calls erfassen | Eine **Vorlage** oder **Letzter Call** setzt nur die Begriffe der gewählten Seite. Bei eigener Defense zuerst den eigenen Call erfassen. Eine neue Kombination über **Als Vorlage** merken. |
+| Snap wählen | Neben **Personnel** zwischen Shotgun, Under Center und Wildcat wählen. Die Formation bleibt separat editierbar. |
+| Call diktieren | **Call diktieren → Aufnahme starten** wählen. Einen Vorlagennamen oder Begriffe wie „11 Shotgun Trips Right Jet“ sagen. Erkannte Begriffe prüfen und übernehmen. Je nach Browser benötigt die Spracherkennung Netz. Die Texteingabe funktioniert auch offline. |
+| Audible erfassen | Neben **Speichern** auf **Audible** tippen und den neuen Call übernehmen. Der ursprüngliche Call bleibt im Verlauf erhalten. Erst **Speichern** schließt den Spielzug ab. |
+| Eingabe prüfen | Die Kurzfassung über der Speicherleiste antippen, um auch längere Calls vollständig zu lesen. |
+| Details ergänzen | Kicks und Sacks liegen unter **Mehr**, individuelle Credits unter **Details**. Nach einem Touchdown kann der Try direkt oder getrennt erfasst werden. |
+| Fehler beheben | **Rückgängig** nimmt das letzte Ereignis zurück. **Wiederholen** ist in derselben Sitzung bis zur nächsten Änderung möglich. Ältere Spielzüge im **Verlauf** prüfen. Vor einer Korrektur zeigt die App die betroffenen Folgeplays. |
+| Werte erklären | In **Analyse** Zeitraum und Seite wählen. Ein Tipp auf eine Kennzahl öffnet die zugehörigen Spielzüge. Der **Drive** in der Erfassung vergleicht ähnliche Situationen. |
+
+## Nach dem Spiel
+
+- **Verlauf → Prüfliste** zeigt noch offene Nummern, Return-Details, Zeiten und Spots. **Korrigieren und weiter** öffnet die nächste Lücke im gewählten Filter. **Überspringen** lässt den Eintrag unverändert. Die Filter in Verlauf und Analyse bleiben beim Tabwechsel innerhalb eines Spiels erhalten.
+- Über den **Spielbericht** lässt sich eine kompakte Zusammenfassung drucken. In echten Spielen bleiben Spielernamen zunächst ausgeblendet.
+- **Saison** zeigt die Bilanz der beendeten Spiele. Unterbrochene Begegnungen lassen sich mit Kader, Playbook und Entwurf fortsetzen. Beim Wechsel bleibt auch ein vorbereiteter erster Kickoff im Archiv. Eine unberührte Partie wird beim Start einer neuen ausgelassen.
+- **Saison → Spieler** summiert die Werte deines Teams. Übernommene Profile bleiben bei Nummernwechseln verbunden. Nummern ohne Profil sowie ältere Einträge ohne gemeinsame Kennung erscheinen pro Spiel. Tippe auf einen Spieler und einen Gegner, um die zugehörigen Spielzüge zu sehen. Der CSV-Knopf in diesem Reiter exportiert den gesamten ausgewerteten Kader.
+- **Daten → JSON sichern** exportiert den vollständigen Spielstand einschließlich Archiv, Entwurf, Einstellungen und Kadern. Die Meldung bestätigt den Downloadstart. **Datei wählen** liest die Sicherung zur Kontrolle ein. Ein Ersatz des Gerätestands erfordert eine separate Bestätigung.
+- **Daten → Daten retten** erscheint bei teilweise beschädigten Daten. Sichere zuerst das Original. Prüfe die separate Kopie vor dem Übernehmen. Sind nur Archivspiele lesbar, kannst du sie als Archiv sichern und später unter **Saison → Übertragen** laden.
+- **Saison → Übertragen** übernimmt ausgewählte Spiele aus einer Sicherung, ohne das laufende Spiel zu ersetzen. Für die Tabellenkalkulation gibt es Spiel-, Spieler- und Saison-CSV.
+- **Saison → Auslagern** speichert ausgewählte Archivspiele in einer separaten Datei. Lies die heruntergeladene Datei zur Prüfung wieder ein. Erst die abschließende Bestätigung entfernt die ausgewählten Spiele vom Gerät. Die Datei enthält Kader und Notizen. Bewahre sie sicher auf und lade sie bei Bedarf über **Übertragen** zurück.
+
+Spielstände bleiben im Browserprofil. Ein zweiter Tab desselben Profils kann die Analyse verfolgen. Für die Eingabe einen Tab verwenden. Konflikte und Speicherfehler werden angezeigt. Vor einem Wechsel oder dem Löschen von Browserdaten eine geprüfte JSON-Sicherung außerhalb des Geräts aufbewahren. Profile, Einladungsantworten und Exporte können personenbezogene Daten enthalten. Es gibt keine automatische Cloud-Sicherung.
+
+## Entwicklung
+
+Lokal geprüft mit Node 22.23.1. Die Entwicklungsversion bindet nur an die lokale Schnittstelle. Der Service Worker läuft im Produktionsbuild.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Der Server bindet ausschließlich `127.0.0.1`. Nutzt Port 3000 oder den nächsten freien Port. Die Produktionsvorschau startet mit `npm run build && npm run preview` auf **http://localhost:3002/**. Offline-Funktionen sind nur im Produktionsbuild aktiv.
-
 ```sh
-npm run test
+npm test
 npm run typecheck
 npm run build
+npm run preview
 ```
 
-Die Oberfläche unterstützt Deutsch und Englisch. Beim ersten Start folgt die App der ersten unterstützten Browsersprache, sonst Deutsch. Die Auswahl über **DE / EN** in der Kopfzeile wird auf diesem Gerät gespeichert und funktioniert auch offline.
+Die [lokale Produktionsvorschau](http://127.0.0.1:3002/#live) läuft standardmäßig auf Port 3002. Für einen anderen Port die Variable `PORT` setzen. Die Vorschau ist nur auf diesem Rechner erreichbar.
 
-## Arbeitsstand
+Die Browserprüfungen benötigen den erzeugten statischen Build und eigene Playwright-Browser. Jeder Test verwendet einen lokalen Server mit eigener Adresse. Für Offline-Tests wird dieser Server tatsächlich gestoppt.
 
-- Spielzüge mit Lauf, Pass und weiteren Spieltypen erfassen. Bei Touchdown berechnet MIDFIELD die Yards bis zur Endzone und kann den anschließenden PAT oder Two-Point Try direkt mitprotokollieren. Strafen beider Teams, Returns und Laterals lassen sich beim Ergebnis ergänzen. Ein Throwaway zählt als unvollständiger Pass.
-- Down, Distanz, Ballbesitz und Spielphase werden nach jedem Spielzug fortgeführt. Neue Spiele beginnen mit dem Kickoff. Die gegnerische Defense lässt sich demselben Spielzug wie der eigene Offense-Call zuordnen.
-- Dashboard: Team-/Spielerwerte, Conversions, Red Zone, NCAA Pass Efficiency, Richtungs-Splits, Air Yards/YAC, Coaching-Metriken.
-- Offense-/Defense-Startseite, editierbare Playbooks, Personnel und Teambegriffe, Halbzeitfilter und Halftime-Vergleich.
-- Team- und Spielerprofile im Kader anlegen. Über einen Einladungslink kann ein Spieler sein Profil ausfüllen und per Link zur Aufnahme ins Team zurücksenden. Das gewählte Spielerprofil ist bei der Erfassung abrufbar.
-- Clubfarben via Hex/Farbwähler, JPEG-/PNG-Logo, Tag-/Nachtmodus.
-- Spielstand, Uhren, Down, Distanz, Hashmark und Ballposition direkt auf der Erfassungsseite bearbeiten. Bei Feldpositionen OWN oder OPP wählen. Yards über +/−1, 5, 10, 20 oder 50 addieren. Spielzugnotiz, Zeitmessung und Speichern bleiben in der unteren Leiste erreichbar.
-- Timeouts mit Team, Quarter und verbleibender Spielzeit stehen im Spielzugprotokoll.
-- Verlauf filtern und frühere Plays mit Begründung korrigieren. Folgespielzüge werden atomar neu berechnet; unvereinbare Folgen blockieren die Änderung. Revisionen im JSON-Export.
-- NCAA-Overtime mit Serienwechsel, 2-Point-Pflicht ab OT2, Try-Shootout ab OT3, Timeoutkontingenten und Final-Sperre.
-- Tablet-App-Shell mit direkter Spielerwahl, kompakter Spielanzeige, Bottom-Navigation, kurzen Buttons und fest erreichbarer Speicheraktion. Einheitliche Tag-/Nachtflächen und kontrastberechnete Clubfarben.
-- Browserlokale Persistenz, sofortige Updates zwischen Tabs derselben Origin, CSV-/JSON-Export. Validierter JSON-Import mit Vorschau und Sicherung des vorherigen Stands. Speicherfehler bleiben sichtbar und der Arbeitsspeicher exportierbar. Ein schreibender Tab; weitere Tabs als Zuschauer.
-- Schriftdateien und Icons werden lokal ausgeliefert. Keine externen Assets zur Laufzeit erforderlich.
-- Der erste Start lädt ein synthetisches Demospiel. Keine echten Spieler- oder Live-Matchdaten.
+```sh
+npx playwright install chromium webkit
+npm run test:browser
+MIDFIELD_LONG_GAME=1 npm run test:browser -- gameday.spec --trace off
+```
 
-[Recherche, Quellen, Statistikmatrix und offene Produktanforderungen](docs/STATISTICS-AND-UX.md) · [Prüfprotokoll](docs/VALIDATION.md) · [Produktqualität](docs/PRODUCT-QUALITY.md) · [Design & Imagegen](docs/design/DESIGN.md)
+Der lange Durchlauf erfasst 188 Ereignisse inklusive drei Overtimes. Für einen Dauertest mit 52 Sekunden Pause zwischen Eingaben und 15 Minuten geschlossenem Spieltab zur Halbzeit gibt es eine gesonderte Variante. Sie dauert mit zwei Browsern parallel ungefähr drei Stunden.
 
-## Offline auf dem Tablet
+```sh
+MIDFIELD_GAME_SOAK=1 npm run test:browser -- gameday.spec --workers=2 --trace off
+```
 
-1. Produktionsbuild über **HTTPS** bereitstellen (lokal ist `localhost` die Browser-Ausnahme). Der lokale Vorschau-Link ist nicht vom Tablet aus erreichbar.
-2. Im Tablet-Browser einmal online öffnen und **„Offline bereit“** abwarten. Erst dann sind HTML, JavaScript, Icons und Schriften vollständig gespeichert.
-3. iPad: über das Teilen-Menü zum Home-Bildschirm hinzufügen; Android: im Browser „App installieren“. Die installierte Ansicht einmal online öffnen und die Bereitschaft erneut prüfen.
-4. Danach lassen sich App, Erfassung, Auswertung und Korrekturen ohne Netz verwenden. Auch ein ungespeicherter Play-Entwurf wird lokal wiederhergestellt.
-5. Updates erscheinen in den Einstellungen als **„Update laden“** und werden bewusst aktiviert. Kein automatischer Austausch während einer laufenden Erfassung.
+### Build und Speicher
 
-Der Service Worker hält eine versionierte App-Kopie. Spiele, Revisionen, Clubdaten und Entwürfe bleiben im lokalen Browserprofil. Browserdaten können vom System oder Nutzer entfernt werden; JSON-Exporte bleiben deshalb wichtig. Ein physischer iPad-/Android-Installationstest und HTTPS-Deployment wurden noch nicht durchgeführt.
+- `nuxt.config.ts` ruft nach dem Nitro-Build `scripts/build-sw.mjs` mit dem tatsächlichen Ausgabeverzeichnis auf. Lokal ist das `.output/public`, mit dem Amplify-Preset `.amplify-hosting/static`. Der Worker und der versionierte App-Code gehören zur selben Veröffentlichung. Alle sechs verwendeten Schriftschnitte liegen im Stylesheet. Ihre Lizenzen stehen in [font-licenses.txt](public/font-licenses.txt).
+- `shared/game.ts` berechnet Spielzüge und Teamwerte. `shared/review.ts` prüft Korrekturen und Folgeereignisse. `app/composables/useGame.ts` verwaltet die Transaktionen und die lokale Speicherung.
+- `shared/device-storage.ts` komprimiert große Archive auf dem Gerät. Die exportierte JSON-Datei bleibt lesbar. Import und Wiederherstellung validieren die Struktur, können fachliche Fehler in Fremddaten aber nicht erkennen.
+- Der Browser kann App-Daten entfernen. Auch ein gewährter [Speicherschutz](https://developer.mozilla.org/en-US/docs/Web/API/StorageManager/persist) ersetzt eine externe Sicherung nicht. Ein Update in einer Spielpause gezielt über **Update laden** aktivieren.
 
-## Grenzen
-
-Dies ist eine bedienbare lokale Grundlage, keine produktionsfertige Liga- oder NCAA-zertifizierte Plattform. Noch offen sind die Abdeckung sämtlicher seltenen Regelkombinationen, ein Mehrspielarchiv. Die konkret unterstützten Sonderfälle und manuelle Officials-Entscheidungen sind im Recherchedokument abgegrenzt. Cloud-Synchronisierung und Authentifizierung sind im gewählten On-device-Scope nicht vorgesehen. Der v0-Chat einschließlich beider Konzeptanhänge wurde im angemeldeten Chrome gelesen und einbezogen. Die dort ausdrücklich gewählte lokale Speicherung ist umgesetzt. Siehe die vollständige Matrix im Recherchedokument.
-
-`shared/game.ts` enthält die reine Scoring-Logik; `app/composables/useGame.ts` verwaltet Persistenz; `app/app.vue` die Arbeitsansichten. Die Abhängigkeiten sind über `package-lock.json` reproduzierbar. `simple-git` wird wegen veröffentlichter Sicherheitsmeldungen auf 4.0.2 überschrieben; Nuxt Devtools sind deaktiviert. Es verbleiben transitive npm-Audit-Meldungen, siehe Prüfprotokoll. Kein Deployment wurde vorgenommen.
+[Statistikmodell, Regeln und Grenzen](docs/STATISTICS-AND-UX.md) · [Prüfprotokoll](docs/VALIDATION.md) · [Produktqualität](docs/PRODUCT-QUALITY.md) · [Designentwicklung](docs/design/DESIGN.md)

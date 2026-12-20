@@ -2,6 +2,8 @@ export function useOffline() {
   const phase = useState("offline-phase", () => "Start");
   const online = useState("network-online", () => true);
   const available = useState("offline-ready", () => false);
+  const files = useState("offline-files", () => 0);
+  const checkedAt = useState("offline-checked", () => 0);
   const update = useState("offline-update", () => false);
   const failure = useState("offline-error", () => "");
   const busy = useState("offline-busy", () => false);
@@ -12,10 +14,10 @@ export function useOffline() {
         ? available.value
           ? "Offline · bereit"
           : "Offline · ungesichert"
-        : available.value
-          ? "Offline bereit"
-          : update.value
-            ? "Update bereit"
+        : update.value
+          ? "Update bereit"
+          : available.value
+            ? "Offline bereit"
             : import.meta.dev
               ? "Entwicklung"
               : "Offline laden…"),
@@ -43,5 +45,5 @@ export function useOffline() {
       busy.value = false;
     }
   }
-  return { online, available, update, failure, label, activate, busy, phase };
+  return { online, available, update, failure, label, activate, busy, phase, files, checkedAt };
 }

@@ -69,6 +69,12 @@ export function reviseGame(
       revised.push(play);
       state = play.after;
       originalState = original.after;
+      // A number, formation or note usually has no effect on the next snap.
+      // Preserve the exact recorded suffix (including legacy rulings) once
+      // the new and old situations coincide.
+      if (JSON.stringify(state) === JSON.stringify(originalState)) {
+        return { plays: revised.concat(plays.slice(i + 1)), adjustments: controls, override };
+      }
       for (const j of bySnap.get(i + 1) ?? []) {
         const control = controls[j]!;
         const before = carryAdjustments(state, originalState, control.before);
@@ -98,4 +104,38 @@ export function revisePlay(
   replacement: PlayInput,
 ): Play[] {
   return reviseGame(plays, id, replacement, [], null).plays;
+}
+
+export type ReviewImpact = {
+  play: Play;
+  current: State;
+  following: number;
+  immediateChange: boolean;
+  currentChange: boolean;
+};
+
+/** Preview and commit use the same replay. Keep the affected play IDs for
+ * corrections that only change metadata as well as for changes to the score. */
+export function correctionPlan(
+  previous: Play[],
+  id: string,
+  input: PlayInput,
+  adjustments: GameAdjustment[],
+  override: State | null,
+) {
+  const next = reviseGame(previous, id, input, adjustments, override);
+  const changed: number[] = [];
+  const index = previous.findIndex((play) => play.id === id);
+  for (let i = index; i < previous.length; i++) {
+    if (previous[i] !== next.plays[i] && JSON.stringify(previous[i]) !== JSON.stringify(next.plays[i]))
+      changed.push(i);
+  }
+  const play = next.plays[index]!;
+  const current = next.override ?? next.plays.at(-1)!.after;
+  const impact: ReviewImpact = {
+    play, current, following: changed.filter((i) => i > index).length,
+    immediateChange: JSON.stringify(previous[index]!.after) !== JSON.stringify(play.after),
+    currentChange: JSON.stringify(override ?? previous.at(-1)!.after) !== JSON.stringify(current),
+  };
+  return { next, changed, impact };
 }

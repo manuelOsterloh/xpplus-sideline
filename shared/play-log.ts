@@ -1,11 +1,17 @@
 import { other, type Play, type State, type Team } from "./game";
 
+export interface ReplayChallenge {
+  team: Team;
+  outcome: "won" | "lost" | "not-reviewable";
+}
+
 export interface GameAdjustment {
   before: State;
   after: State;
   at: string;
   playCount?: number;
   timeoutTeam?: Team;
+  challenge?: ReplayChallenge;
 }
 
 export type LogEntry =
@@ -15,6 +21,14 @@ export type LogEntry =
       id: string;
       team: Team;
       before: State;
+      remaining: number;
+    }
+  | {
+      type: "challenge";
+      id: string;
+      team: Team;
+      before: State;
+      outcome: ReplayChallenge["outcome"];
       remaining: number;
     };
 
@@ -101,29 +115,32 @@ export function playLog(
   plays: Play[],
   adjustments: GameAdjustment[],
 ): LogEntry[] {
-  const timeouts = new Map<number, LogEntry[]>();
+  const controls = new Map<number, LogEntry[]>();
   for (const [index, adjustment] of locateAdjustments(
     plays,
     adjustments,
   ).entries()) {
-    const team = adjustment.timeoutTeam;
+    const challenge = adjustment.challenge;
+    const team = challenge?.team ?? adjustment.timeoutTeam;
     const position = adjustment.playCount;
     if (!team || position === undefined) continue;
-    const entries = timeouts.get(position) ?? [];
+    const entries = controls.get(position) ?? [];
+    // A lost challenge charges a timeout but is still a single log entry.
     entries.push({
-      type: "timeout",
-      id: `timeout-${index}`,
+      ...(challenge
+        ? { type: "challenge" as const, outcome: challenge.outcome, id: `challenge-${index}` }
+        : { type: "timeout" as const, id: `timeout-${index}` }),
       team,
       before: adjustment.before,
-      remaining: adjustment.after.timeouts![team],
+      remaining: adjustment.after.timeouts?.[team] ?? 3,
     });
-    timeouts.set(position, entries);
+    controls.set(position, entries);
   }
-  const log: LogEntry[] = [...(timeouts.get(0) ?? [])];
+  const log: LogEntry[] = [...(controls.get(0) ?? [])];
   for (const [index, play] of plays.entries()) {
     log.push(
       { type: "play", id: play.id, play },
-      ...(timeouts.get(index + 1) ?? []),
+      ...(controls.get(index + 1) ?? []),
     );
   }
   return log.reverse();
@@ -134,6 +151,9 @@ export function filterPlayLog(entries: LogEntry[], filter: string) {
     if (filter === "all") return true;
     if (entry.type === "timeout")
       return filter === entry.team || filter === "timeouts";
+    if (entry.type === "challenge")
+      return filter === entry.team || filter === "challenges" ||
+        (filter === "timeouts" && entry.outcome !== "won");
     const p = entry.play;
     if (filter === "scoring")
       return p.before.home !== p.after.home || p.before.away !== p.after.away;

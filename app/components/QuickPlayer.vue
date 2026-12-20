@@ -1,17 +1,26 @@
 <script setup lang="ts">
-import { ChevronDown, Check } from "@lucide/vue";
+import { ChevronDown, Check, Hash } from "@lucide/vue";
 const { t } = useMidfieldI18n();
 const props = defineProps<{
   modelValue: string;
   players: { number: string; name: string; position: string; bio?: string }[];
   label: string;
   preferred?: string[];
+  suggestion?: string;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
-const selectedPlayer = computed(() => props.players.find((p) => p.number === props.modelValue));
+const open = ref(false);
+function showPicker() {
+  open.value = true;
+}
+function choose(number: string) {
+  emit("update:modelValue", number);
+  open.value = false;
+}
 const choices = computed(() => {
   const sorted = [...props.players].sort((a, b) => {
     const rank = (p: typeof a) => {
+      if (props.suggestion === p.number) return -1;
       const n = (props.preferred || []).indexOf(p.position);
       return n < 0 ? 100 : n;
     };
@@ -19,8 +28,8 @@ const choices = computed(() => {
   });
   const first = sorted.slice(0, 3);
   const selected = props.players.find((p) => p.number === props.modelValue);
-  if (selected && !first.some((p) => p.number === selected.number))
-    first[2] = selected;
+  if (props.modelValue && !first.some((p) => p.number === props.modelValue))
+    first[Math.min(first.length, 2)] = selected ?? { number: props.modelValue, name: "", position: "" };
   return first;
 });
 </script>
@@ -36,44 +45,51 @@ const choices = computed(() => {
       :aria-label="
         t('{label}: {name}, Nummer {number}, {position}', {
           label: t(label),
-          name: p.name,
+          name: p.name || t('Ohne Profil'),
           number: p.number,
           position: p.position,
         })
       "
-      @click="emit('update:modelValue', p.number)"
+      :aria-haspopup="modelValue === p.number ? 'dialog' : undefined"
+      :title="modelValue === p.number ? t('Spielerprofil') : p.name || t('Ohne Profil')"
+      @click="modelValue === p.number ? showPicker() : choose(p.number)"
     >
       <strong>#{{ p.number }}</strong
-      ><span>{{ p.name.split(" ").at(-1) }}</span
+      ><span v-if="p.name">{{ p.name.split(" ").at(-1) }}</span
       ><Check v-if="modelValue === p.number" :size="12" />
     </button>
-    <div class="player-more">
-      <span
-        >{{ t(modelValue ? "Alle" : "Offen") }} <ChevronDown :size="14"
-      /></span>
-      <select
-        :aria-label="t(label)"
-        :value="modelValue"
-        @change="
-          emit('update:modelValue', ($event.target as HTMLSelectElement).value)
-        "
-      >
-        <option value="">{{ t("Noch offen") }}</option>
-        <option v-for="p in players" :key="p.number" :value="p.number">
-          #{{ p.number }} · {{ p.name }} · {{ p.position }}
-        </option>
-      </select>
-    </div>
-    <details v-if="selectedPlayer" :key="selectedPlayer.number" class="selected-profile">
-      <summary>{{ t("Spielerprofil") }} · #{{ selectedPlayer.number }}</summary>
-      <strong>{{ selectedPlayer.name }}</strong> · {{ selectedPlayer.position }}
-      <p v-if="selectedPlayer.bio">{{ selectedPlayer.bio }}</p>
-    </details>
+    <button
+      type="button"
+      class="player-more"
+      :class="{ empty: !choices.length }"
+      aria-haspopup="dialog"
+      :aria-expanded="open"
+      :aria-label="t('{label} auswählen', { label: t(label) })"
+      @click="showPicker"
+    >
+      <template v-if="!choices.length"><Hash :size="19" /><span>{{ t("Nummer eingeben") }}</span></template>
+      <template v-else>{{ t("Alle") }} <ChevronDown :size="15" /></template>
+    </button>
+    <JerseyPicker v-if="open" :title="t(label)" :number="modelValue" :players="players"
+      @choose="choose" @close="open = false" />
   </div>
 </template>
+
 <style scoped>
-.selected-profile { grid-column: 1 / -1; color: var(--ink); font-size: .82rem; padding: .2rem .1rem; }
-.selected-profile summary { cursor: pointer; color: var(--muted); font-weight: 650; }
-.selected-profile[open] summary { margin-bottom: .35rem; }
-.selected-profile p { margin: .25rem 0 0; overflow-wrap: anywhere; }
+.player-more {
+  grid-column: -2/-1;
+  gap: 2px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+.player-more.empty {
+  grid-column: 1 / -1;
+  font-size: 16px;
+  min-height: 58px;
+  font-weight: 650;
+  gap: 8px;
+  justify-content: center;
+  border-style: dashed;
+}
 </style>

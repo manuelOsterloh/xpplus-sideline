@@ -1,20 +1,26 @@
 <script setup lang="ts">
 import { X } from "@lucide/vue";
-import { other, type State, type Team } from "#shared/game";
+import { canEndRegulation, other, parseClockInput, type Play, type State, type Team } from "#shared/game";
+import type { ReplayChallenge } from "#shared/play-log";
+const kicking = defineModel<Team>("kicking", { required: true });
 const props = defineProps<{
   state: State;
+  left: boolean;
   section: "score" | "field" | "clock" | "controls";
   home: string;
   away: string;
   clockLimit: number;
   playClockDefault: number;
   canUndo: boolean;
+  latest?: Play;
+  challenges?: Record<Team, number>;
 }>();
 const emit = defineEmits<{
   close: [];
   section: [section: typeof props.section];
   change: [values: Partial<State>];
   timeout: [team: Team];
+  challenge: [playId: string, team: Team, outcome: ReplayChallenge["outcome"]];
   undo: [];
   advance: [];
   overtime: [first: Team];
@@ -31,15 +37,21 @@ const tabs = {
 } as const;
 const hashes = { left: "Links", middle: "Mitte", right: "Rechts" } as const;
 const first = ref<Team>("home");
+const challengeTarget = ref<Team | null>(null);
+watch([() => props.latest?.id, () => props.challenges], () => { challengeTarget.value = null; });
+function chooseChallenge(outcome: ReplayChallenge["outcome"]) {
+  const team = challengeTarget.value;
+  challengeTarget.value = null;
+  if (team && props.latest) emit("challenge", props.latest.id, team, outcome);
+}
 const clockAfter = ref("");
 const clockError = ref("");
 function setEndClock() {
-  const match = /^(\d{1,2}):([0-5]\d)$/.exec(clockAfter.value.trim());
-  if (!match) {
-    clockError.value = "Uhrzeit als MM:SS eingeben.";
+  const time = parseClockInput(clockAfter.value);
+  if (time === null) {
+    clockError.value = "Uhrzeit als MM:SS oder MMSS eingeben.";
     return;
   }
-  const time = Number(match[1]) * 60 + Number(match[2]);
   if (time > props.state.clock) {
     clockError.value = "Endzeit muss vor der aktuellen Uhrzeit liegen.";
     return;
@@ -91,6 +103,7 @@ function setEndClock() {
     </div>
     <div v-else-if="section === 'field'" class="situation-fields">
       <BallSpotInput
+        :left="left"
         :model-value="state.ball"
         :label="t('Ballposition')"
         slider
@@ -181,7 +194,7 @@ function setEndClock() {
       >
         <label
           >{{ t("Uhrzeit nach diesem Play")
-          }}<input v-model="clockAfter" placeholder="MM:SS" required
+          }}<input v-model="clockAfter" inputmode="numeric" enterkeyhint="done" placeholder="04:12 / 412" required @input="clockError = ''"
         /></label>
         <button type="submit">{{ t("Zeit setzen") }}</button>
         <p v-if="clockError" role="alert">{{ t(clockError) }}</p>
@@ -207,6 +220,21 @@ function setEndClock() {
           </button>
         </div>
       </fieldset>
+      <fieldset v-if="challenges && latest" class="challenge-teams">
+        <legend>{{ t("Challenges übrig") }}</legend>
+        <div class="choice-row">
+          <button v-for="team in ['home', 'away'] as const" :key="team"
+            type="button" aria-haspopup="dialog"
+            :disabled="!challenges[team] || !(state.timeouts?.[team] ?? 3)"
+            :aria-label="t('{team} · Challenge ({count} übrig)', { team: team === 'home' ? home : away, count: challenges[team] })"
+            @click="challengeTarget = team">
+            {{ team === "home" ? home : away }} · {{ challenges[team] }}
+          </button>
+        </div>
+      </fieldset>
+      <ChallengeDialog v-if="challengeTarget && challenges && latest"
+        :team-name="challengeTarget === 'home' ? home : away" :remaining="challenges[challengeTarget]"
+        :play="latest" @close="challengeTarget = null" @choose="chooseChallenge" />
       <div v-if="state.overtime && !state.ended">
         <label
           >{{ t("Nächste OT · erster Ball")
@@ -225,6 +253,13 @@ function setEndClock() {
         >
       </div>
       <div v-else-if="!state.ended && state.quarter < 4">
+        <label v-if="state.quarter === 2">
+          {{ t("Kickoff zur zweiten Halbzeit") }}
+          <select v-model="kicking">
+            <option value="home">{{ home }}</option>
+            <option value="away">{{ away }}</option>
+          </select>
+        </label>
         <button
           :disabled="state.clock > 0 || state.phase === 'try' || state.untimed"
           @click="emit('advance')"
@@ -244,11 +279,11 @@ function setEndClock() {
               <option value="away">{{ away }}</option>
             </select></label
           >
-          <button @click="emit('overtime', first)">
+          <button :disabled="state.phase === 'try' || state.untimed" @click="emit('overtime', first)">
             {{ t("OT starten") }}
           </button>
         </template>
-        <button v-else @click="emit('end')">{{ t("Abpfiff") }}</button>
+        <button v-else :disabled="!canEndRegulation(state)" @click="emit('end')">{{ t("Abpfiff") }}</button>
       </div>
     </div>
     <div v-if="canUndo" class="situation-footer">
@@ -327,6 +362,7 @@ label {
   font-size: 0.82rem;
   font-weight: 700;
 }
+.challenge-teams button { flex: 1; }
 .situation-stack {
   gap: 12px;
 }

@@ -5,24 +5,25 @@
 }
 .fieldline-context {
   border-bottom: 1px solid var(--line);
-  padding-block: 4px;
+  padding-block: 2px;
 }
 .fieldline-context-row {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: clamp(8px, 1.4vw, 18px);
   flex-wrap: wrap;
 }
 .fieldline-context-row > * {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  min-height: 48px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0;
   color: var(--ink);
 }
 .fieldline-context-row > * + * {
-  padding-left: 18px;
+  padding-left: clamp(8px, 1.4vw, 18px);
   position: relative;
 }
 .fieldline-context-row > * + *::before {
@@ -33,8 +34,7 @@
   height: 23px;
   background: var(--line);
 }
-.fieldline-context-row small,
-.app-shell.native-live .save-play-row .auto-label {
+.fieldline-context-row small {
   font:
     700 11px/1.25 "DM Sans",
     sans-serif;
@@ -51,25 +51,31 @@
   margin-left: auto;
   font-size: 14px;
 }
+.app-shell.native-live .capture-column {
+  gap: 0;
+}
 .app-shell.native-live .capture-panel {
   border: 0;
   border-radius: 0;
   background: transparent;
   overflow: visible;
 }
-.app-shell.native-live .capture-panel > .panel-heading {
-  padding: 8px 0 12px;
+.app-shell.native-live .capture-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
   height: auto;
-  min-height: 58px;
+  min-height: 54px;
   border: 0;
   background: transparent;
 }
-.app-shell.native-live .capture-panel > .panel-heading h2 {
+.app-shell.native-live .capture-heading h2 {
   color: var(--ink);
-  font: 700 clamp(28px, 3.5vw, 39px) / 1.05 var(--sport-type);
+  font: 700 clamp(28px, 3.2vw, 36px) / 1.05 var(--sport-type);
   letter-spacing: -0.025em;
 }
-.app-shell.native-live .capture-header-actions button {
+.app-shell.native-live .capture-header-actions :is(.subtle-button, .opponent-defense > button) {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -81,12 +87,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   align-items: stretch;
-  gap: clamp(12px, 2vw, 24px);
+  gap: clamp(12px, 1.6vw, 18px);
 }
 .fieldline-entry.without-yards {
   grid-template-columns: 1fr;
 }
-.fieldline-label,
 .app-shell.native-live .capture-details .input-section > label,
 .app-shell.native-live .yard-title label {
   color: var(--ink);
@@ -101,7 +106,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  padding: 6px 0 12px;
+  padding: 0 0 8px;
 }
 .app-shell.native-live .play-type-grid button,
 .app-shell.native-live .quick-yards button,
@@ -116,8 +121,13 @@
   border-radius: 9px;
   font-weight: 700;
 }
+.app-shell.native-live .play-type-grid .fair-catch-kick,
+.app-shell.native-live .play-type-grid .skip-try {
+  grid-column: 1 / -1;
+}
 .app-shell.native-live .play-type-grid button {
-  min-height: 63px;
+  transition: none;
+  min-height: 54px;
   padding: 8px;
   flex-direction: row;
   gap: 7px;
@@ -131,17 +141,19 @@
 }
 .app-shell.native-live .capture-details {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   background: transparent;
   padding: 0;
   gap: 12px;
 }
 .app-shell.native-live .capture-details .input-section {
   min-width: 0;
-  gap: 6px;
+  gap: 4px;
+  padding: 0;
+  border: 0;
 }
 .app-shell.native-live .quick-player {
-  grid-template-columns: repeat(3, minmax(0, 1fr)) 50px;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 64px;
   gap: 6px;
 }
 .app-shell.native-live .player-tile,
@@ -149,7 +161,7 @@
   background: var(--surface);
   color: var(--ink);
   border-color: var(--line);
-  min-height: 72px;
+  min-height: 64px;
 }
 .app-shell.native-live .player-tile {
   padding: 6px 9px;
@@ -176,12 +188,13 @@
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 13px;
-  padding: 14px;
+  padding: 10px 12px 12px;
   min-width: 0;
 }
 .app-shell.native-live .yard-title {
   margin: 0;
-  align-items: baseline;
+  align-items: center;
+  gap: 6px;
 }
 .app-shell.native-live .yard-title span {
   font-size: 12px;
@@ -190,7 +203,7 @@
 .app-shell.native-live .yard-controls {
   display: grid;
   grid-template-columns: 58px minmax(0, 1fr) 58px;
-  gap: 10px;
+  gap: 6px 10px;
   align-items: center;
 }
 .app-shell.native-live .yard-controls .square-button {
@@ -201,7 +214,7 @@
 .app-shell.native-live .yard-controls input {
   width: 100%;
   min-width: 0;
-  height: 62px;
+  height: 54px;
   padding: 0;
   appearance: textfield;
   font: 700 50px/1 var(--sport-type);
@@ -217,7 +230,7 @@
   width: 100%;
   grid-column: 1/-1;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
   margin: 0;
 }
@@ -225,10 +238,24 @@
   width: 100%;
   max-width: none;
   min-width: 0;
-  height: 54px;
+  height: 46px;
+  min-height: 46px;
   font-size: 17px;
 }
+.return-row {
+  display: flex;
+  flex-wrap: wrap;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 8px;
+  background: var(--surface-soft);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.return-row > .button { min-height: 46px; }
+.return-row > .ball-spot-input { margin-right: auto; }
 .fieldline-tools {
+  scroll-margin-top: calc(76px + env(safe-area-inset-top));
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -254,9 +281,42 @@
     650 14px "DM Sans",
     sans-serif;
 }
-.fieldline-tools .call-summary b,
-.fieldline-tools .detail-toggle > span {
-  display: none;
+.app-shell.native-live .fieldline-tools .credits-button {
+  margin-left: auto;
+}
+.credits-button span {
+  border-radius: 6px;
+  min-width: 22px;
+  padding: 3px 6px;
+  background: var(--club-secondary);
+  color: var(--on-secondary);
+}
+.app-shell .fl-dialog .finish-details {
+  width: 100%;
+  margin-top: 20px;
+  min-height: 50px;
+  font-size: 16px;
+}
+.fieldline-tools .call-summary span {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.fieldline-tools .call-summary svg {
+  flex: none;
+}
+.app-shell.native-live .fieldline-tools .call-summary b {
+  display: inline;
+  font-size: 14px;
+  color: inherit;
+  letter-spacing: 0;
+  opacity: 1;
+}
+.fieldline-tools .call-summary[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
 }
 .app-shell.native-live .fieldline-tools button[aria-expanded="true"] {
   color: var(--on-primary);
@@ -265,54 +325,141 @@
 .fieldline-outcomes {
   display: grid;
   gap: 8px;
-  margin-block: 10px 14px;
+  margin-block: 10px;
 }
 .app-shell.native-live .fieldline-outcomes .result-options {
   padding: 0;
+  gap: 6px;
 }
-.app-shell.native-live .result-options button,
-.app-shell.native-live .fieldline-direction button {
-  min-height: 50px;
+.app-shell.native-live .result-options button {
+  min-height: 48px;
+  flex: 1 0 auto;
+  font-weight: 650;
   font-size: 14px;
+  padding: 8px 10px;
 }
-.fieldline-direction {
-  max-width: 480px;
+.app-shell.native-live .result-options button:not(.selected) {
+  color: var(--ink);
 }
-.app-shell.native-live .save-play-row {
-  bottom: calc(80px + env(safe-area-inset-bottom));
-  min-height: 76px;
-  gap: 10px;
-  border: 0;
-  border-radius: 11px;
-  padding: 10px 12px 10px 18px;
+.app-shell.native-live .fieldline-direction {
+  padding: 0;
+  margin: 0 0 10px;
+  border: none;
+}
+.app-shell.native-live .fieldline-direction .direction {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0;
+  background: none;
+  gap: 8px;
+}
+.app-shell.native-live .fieldline-direction button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 6px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.app-shell.native-live .fieldline-direction button.selected {
+  color: var(--on-primary);
+  background: var(--club-primary);
+  border-color: var(--club-primary);
+}
+.yard-mode {
+  display: flex;
+  gap: 3px;
+  border-radius: 9px;
+  background: var(--surface);
+}
+.yard-mode button {
+  color: var(--ink);
+  min-height: 44px;
+  min-width: 65px;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 8px;
+}
+.yard-mode [aria-pressed="true"] {
   background: var(--club-primary);
   color: var(--on-primary);
 }
-.app-shell.native-live .save-play-row .auto-label,
-.app-shell.native-live .save-play-row strong {
-  color: var(--on-primary);
-}
-.app-shell.native-live .save-play-row strong {
-  font: 700 clamp(20px, 2.5vw, 28px) / 1.1 var(--sport-type);
-}
-.app-shell.native-live .save-play-row > div {
+.auto-instruction {
+  min-height: 114px;
+  flex: 1;
   display: grid;
-  gap: 4px;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  padding: 12px;
+  text-align: center;
 }
-.app-shell.native-live .save-play-row .save-play {
-  background: var(--club-secondary);
-  color: var(--on-secondary);
-  min-width: 160px;
-  min-height: 56px;
-  border-radius: 8px;
-  font:
-    700 17px "DM Sans",
-    sans-serif;
+.auto-instruction strong {
+  font: 700 42px/1 var(--sport-type);
 }
-@media (min-width: 900px) {
-  .app-shell.native-live .save-play-row {
-    bottom: env(safe-area-inset-bottom);
+.auto-instruction p {
+  max-width: 32ch;
+  font-size: 15px;
+  margin: 0;
+}
+@media (min-width: 681px) {
+  .app-shell.native-live .pass-players {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .app-shell.native-live .pass-players .quick-player {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .app-shell.native-live .pass-players .player-tile,
+  .app-shell.native-live .pass-players .player-more {
+    padding: 6px 2px;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+  }
+  .app-shell.native-live .pass-players .player-tile strong {
+    font-size: 24px;
+  }
+  .app-shell.native-live .pass-players .player-tile span {
+    font-size: 12px;
+  }
+  .app-shell.native-live .pass-players .player-tile svg {
+    display: none;
+  }
+}
+@media (min-width: 681px) and (max-width: 859px) {
+  .app-shell.native-live .pass-players {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .app-shell.native-live .pass-players .player-more {
+    flex-direction: row;
+  }
+}
+.app-shell.native-live .capture-header-actions .opponent-defense { padding: 0; }
+.app-shell .drawer .tablet-toggle {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+}
+.app-shell .drawer .tablet-toggle input {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--club-primary);
 }
 @media (max-width: 899px) {
   .fieldline-context-row {
@@ -322,8 +469,18 @@
     padding-left: 10px;
   }
   .fieldline-drive {
-    display: none;
+    font-size: 13px;
+    gap: 5px;
   }
+}
+.fieldline-context .short-field-label { display: none; }
+@media (max-width: 869px) {
+  .fieldline-context-row > button:not(.fieldline-drive) small { display: none; }
+  .fieldline-context-row { gap: 7px; }
+  .fieldline-context-row > * + * { padding-left: 7px; }
+}
+@media (max-width: 739px) {
+  .fieldline-drive .drive-progress { display: none; }
 }
 @media (max-width: 680px) {
   .fieldline-entry {
@@ -338,26 +495,91 @@
   .fieldline-context-row strong {
     font-size: 20px;
   }
-  .app-shell.native-live .capture-panel > .panel-heading {
+  .app-shell.native-live .capture-heading {
     align-items: center;
     gap: 6px;
   }
   .app-shell.native-live .capture-header-actions {
     gap: 4px;
   }
-  .app-shell.native-live .capture-header-actions button {
+  .app-shell.native-live .capture-header-actions :is(.subtle-button, .opponent-defense > button) {
     padding-inline: 6px;
   }
-  .app-shell.native-live .capture-panel > .panel-heading h2 {
+  .app-shell.native-live .capture-heading h2 {
     font-size: 26px;
   }
-  .app-shell.native-live .save-play-row .save-play {
-    min-width: 134px;
+  .fieldline-context-row > * {
+    min-width: 44px;
+    font-size: 13px;
+    gap: 5px;
+  }
+  .fieldline-context-row .game-controls strong {
+    display: none;
+  }
+  .app-shell.native-live .capture-heading h2 {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .app-shell.native-live .capture-header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .app-shell.native-live .capture-header-actions :is(.subtle-button, .opponent-defense > button) {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .app-shell.native-live .capture-header-actions .subtle-button {
+    margin-left: auto;
+  }
+  .app-shell.native-live .capture-heading {
+    min-height: 0;
+    padding: 8px 0;
+  }
+  .app-shell.native-live .play-type-grid button {
+    font-size: 16px;
+  }
+  .app-shell.native-live .player-tile {
+    padding-inline: 5px;
+  }
+  .app-shell.native-live .player-tile strong {
+    font-size: 24px;
+  }
+}
+@media (max-width: 540px) {
+  .fieldline-context-row {
+    justify-content: space-between;
+  }
+  .fieldline-context-row > button + button {
+    padding-left: 0;
+  }
+  .fieldline-context-row > button + button::before,
+  .fieldline-context-row .field-label,
+  .fieldline-context-row .game-controls svg {
+    display: none;
+  }
+  .fieldline-context .short-field-label { display: inline; }
+  .fieldline-context .fieldline-drive { margin-left: 0; gap: 1px; }
+  .fieldline-context .fieldline-drive small {
+    font: 650 13px/1.1 "DM Sans", sans-serif;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--ink);
+  }
+  .app-shell.native-live .capture-header-actions .opponent-defense > button > svg:first-child {
+    display: none;
+  }
+  .app-shell.native-live .player-tile svg {
+    width: 10px;
+    right: 3px;
+  }
+  .app-shell.native-live .quick-player {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) 56px;
   }
 }
 
-.app-shell.native-live .quick-yards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.app-shell.native-live .quick-yards button { height: 44px; min-height: 44px; }
 .app-shell.native-live .workspace { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
 .app-shell.native-live .toast-message { bottom: calc(98px + env(safe-area-inset-bottom)); }
 @media (max-width: 899px) {
@@ -367,10 +589,197 @@
 
 .app-shell.native-live .result-options .lateral-disclosure {
   padding-inline: 8px;
-  min-width: 40px;
-  margin-inline-start: -5px;
+  min-width: 44px;
+  flex: 0 0 44px;
+  margin-inline-start: -3px;
 }
 .app-shell.native-live .lateral-disclosure[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
 .try-summary { justify-self: start; }
+
+/* A narrow tablet in split view still has room for a 44px five-key yard row. */
+@media (min-width: 570px) and (max-width: 680px) {
+  .fieldline-entry:not(.without-yards) {
+    grid-template-columns: minmax(0, 1fr) minmax(252px, .94fr);
+    gap: 8px;
+  }
+  .app-shell.native-live .yard-entry { padding-inline: 5px; }
+  .app-shell.native-live .quick-yards { gap: 4px; }
+  .app-shell.native-live .quick-yards button { padding-inline: 2px; font-size: 15px; }
+  .yard-mode button { padding: 5px; min-width: 50px; }
+  .app-shell.native-live .pass-players { gap: 6px; }
+  .app-shell.native-live .player-tile { padding-inline: 3px; }
+  .app-shell.native-live .fieldline-direction button,
+  .app-shell.native-live .play-type-grid button { gap: 3px; padding-inline: 3px; }
+  .app-shell.native-live .play-type-grid button { font-size: 15px; }
+  .app-shell.native-live .play-type-grid { gap: 4px; }
+  .app-shell.native-live .player-tile svg { display: none; }
+}
+@media (max-width: 380px) {
+  .fieldline-context-row { gap: 4px; }
+  .fieldline-context-row .game-controls svg { display: inline; }
+  .fieldline-context-row .game-controls span,
+  .fieldline-context-row .fieldline-drive svg { display: none; }
+  .fieldline-context-row .game-controls strong { display: inline; font-size: 16px; }
+}
+@media (max-width: 919px) {
+  .app-shell.native-live .fieldline-outcomes .result-options button {
+    font-size: 13px;
+    padding-inline: 7px;
+  }
+}
+
+/* A visible browser toolbar can reduce a landscape tablet to 590px high.
+   Combine the two tool rows without moving or hiding the scoring controls. */
+@media (min-width: 800px) and (max-height: 730px) {
+  .app-shell.native-live:not(.field-open) .capture-column {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    align-items: center;
+    padding-top: 5px;
+  }
+  .app-shell.native-live:not(.field-open) .capture-panel { grid-column: 1 / -1; }
+  .app-shell.native-live:not(.field-open) .capture-heading {
+    padding: 0;
+    min-height: 0;
+  }
+  .app-shell.native-live:not(.field-open) .capture-heading h2 {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .fieldline-context { padding: 0; border: 0; }
+  .fieldline-context-row { gap: 7px; }
+  .fieldline-context-row > * + * { padding-left: 7px; }
+  .fieldline-context-row > button:not(.fieldline-drive) small,
+  .fieldline-drive .drive-progress,
+  .capture-header-actions .opponent-defense > button > span { display: none; }
+  .capture-header-actions .opponent-defense > button:has(> span) {
+    box-shadow: inset 0 -4px 0 var(--club-secondary);
+  }
+  .fieldline-drive { margin-left: 0; gap: 5px; }
+  .app-shell.native-live .capture-header-actions { gap: 6px; }
+  .app-shell.native-live .capture-header-actions :is(.subtle-button, .opponent-defense > button) {
+    padding-inline: 8px;
+  }
+  .app-shell.native-live .yard-entry { gap: 5px; padding: 5px 8px; }
+  .app-shell.native-live .yard-controls { gap: 5px; }
+  .app-shell.native-live .yard-controls :is(input, .square-button) { min-height: 48px; height: 48px; }
+  .app-shell.native-live .yard-controls input { font-size: 42px; }
+  .app-shell.native-live .fieldline-direction { margin-bottom: 6px; }
+  .app-shell.native-live .player-tile, .app-shell.native-live .player-more { min-height: 60px; }
+  .fieldline-outcomes { margin-block: 6px; }
+  .fieldline-tools { margin-block: 6px; }
+}
+@media (min-width: 800px) and (max-width: 859px) and (max-height: 730px) {
+  .app-shell.native-live .pass-players { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app-shell.native-live .pass-players .player-more { flex-direction: column; }
+  .app-shell.native-live .pass-players .player-tile span { display: none; }
+}
+@media (min-width: 800px) and (max-width: 959px) and (max-height: 730px) {
+  .fieldline-context-row .game-controls strong { display: none; }
+  .fieldline-context-row strong { font-size: 20px; }
+  .fieldline-context-row > * { gap: 4px; }
+}
+
+
+.result-options abbr { display: none; }
+@media (max-width: 569px) {
+  .app-shell.native-live main { padding-top: 5px; }
+  .app-shell.native-live .fieldline-entry { gap: 7px; }
+  .app-shell.native-live .capture-heading { padding-block: 4px; }
+  .app-shell.native-live .play-type-grid { gap: 6px; padding-bottom: 5px; }
+  .app-shell.native-live .play-type-grid button { min-height: 48px; }
+  .app-shell.native-live .fieldline-direction { margin-bottom: 5px; }
+  .app-shell.native-live .fieldline-direction .direction { gap: 6px; }
+  .app-shell.native-live .pass-players {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .app-shell.native-live .pass-players .quick-player {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .app-shell.native-live .capture-details .input-section { gap: 2px; }
+  .app-shell.native-live .player-tile,
+  .app-shell.native-live .player-more { min-height: 52px; }
+  .app-shell.native-live .pass-players .player-tile,
+  .app-shell.native-live .pass-players .player-more {
+    padding: 2px;
+    align-items: center;
+    font-size: 13px;
+    flex-direction: column;
+  }
+  .app-shell.native-live .pass-players .player-tile svg { display: none; }
+  .app-shell.native-live .pass-players .player-tile span { font-size: 12px; }
+  .app-shell.native-live .pass-players .player-more.empty { flex-direction: row; gap: 4px; }
+  .app-shell.native-live .yard-entry {
+    padding: 6px;
+    gap: 5px;
+  }
+  .app-shell.native-live .yard-entry.scrimmage-yards {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px auto;
+    align-items: center;
+  }
+  .app-shell.native-live .scrimmage-yards .yard-mode button {
+    min-width: 46px;
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+  .app-shell.native-live .scrimmage-yards .yard-title { grid-column: 4; grid-row: 1; }
+  .app-shell.native-live .scrimmage-yards .yard-title label { display: none; }
+  .app-shell.native-live .scrimmage-yards .yard-controls { display: contents; }
+  .app-shell.native-live .yard-controls :is(input, .square-button) { min-height: 44px; height: 44px; }
+  .app-shell.native-live .yard-controls input { font-size: 34px; }
+  .app-shell.native-live .quick-yards { gap: 4px; }
+  .app-shell.native-live .quick-yards button {
+    min-height: 44px;
+    height: 44px;
+    padding-inline: 2px;
+    font-size: 16px;
+  }
+  /* +/-1 are already above. Keep the four gain presets and a five-yard loss. */
+  .app-shell.native-live .quick-yards.signed .extra-step {
+    display: none;
+  }
+  .app-shell.native-live .quick-yards.signed .loss-step { order: -1; }
+  .app-shell.native-live .fieldline-outcomes { margin-block: 6px; }
+  .app-shell.native-live .fieldline-outcomes .result-options button {
+    min-width: 44px;
+    min-height: 46px;
+    padding: 4px 6px;
+    gap: 4px;
+    justify-content: center;
+  }
+  .result-options abbr { display: inline; }
+  .result-options .outcome-long {
+    position: absolute;
+    clip-path: inset(50%);
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+  }
+}
+@media (max-width: 411px) {
+  .app-shell.native-live .pass-players .quick-player { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pass-players .player-tile:nth-child(3):not(.selected),
+  .pass-players .quick-player:has(.player-tile:nth-child(3).selected) .player-tile:nth-child(2) { display: none; }
+}
+@media (max-width: 359px) {
+  .app-shell.native-live .pass-players .player-tile span { display: none; }
+}
+
+.app-shell.native-live .workspace { padding-bottom: calc(146px + env(safe-area-inset-bottom)); }
+.app-shell.native-live .fieldline-tools { scroll-margin-block-start: calc(72px + env(safe-area-inset-top)); }
+@media (max-width: 899px) {
+  .app-shell.native-live .workspace { padding-bottom: calc(255px + env(safe-area-inset-bottom)); }
+}
+@media (min-width: 900px) and (min-height: 731px) and (max-height: 800px) {
+  .app-shell.native-live .capture-heading { padding-block: 4px; }
+  .app-shell.native-live .fieldline-outcomes { margin-block: 6px; }
+  .app-shell.native-live .fieldline-tools { margin-block: 6px; }
+}

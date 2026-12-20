@@ -12,11 +12,13 @@ import {
   nextPeriod,
   teamStats,
   filterHalf,
+  redZonePlays,
   individualYards,
   defensiveCredits,
   type Penalty,
   type PlayInput,
   type State,
+  type Team,
 } from "../shared/game";
 const input = (x: Partial<PlayInput> = {}) => ({ ...blankInput(), ...x });
 const foul = (x: Partial<Penalty> = {}): Penalty => ({
@@ -788,4 +790,166 @@ test("a previous kick spot and blocked-punt fields do not leak into a later miss
     assert.equal(miss.kickSpotOverride, false);
     assert.equal(miss.after.ball, 37);
   }
+});
+
+test("possession includes the kickoff for the receiving team, but not a subsequent opposing punt return", () => {
+  const kickoff = applyPlay({ ...initialState(), phase: "kickoff" }, input({
+    kind: "kickoff", elapsed: 7, timeEstimated: true, returnSpot: 32,
+  }));
+  const punt = applyPlay(kickoff.after, input({
+    kind: "punt", elapsed: 10, yards: 40,
+    returns: [{ type: "punt", team: "home", from: 28, to: 42, fumbled: false, player: "6" }],
+  }));
+  const unknown = applyPlay(punt.after, input({ yards: 1 }));
+  const zero = applyPlay(unknown.after, input({ elapsedRecorded: true, elapsed: 0 }));
+  const plays = [kickoff, punt, unknown, zero];
+  const home = teamStats(plays, "home");
+  const away = teamStats(plays, "away");
+  assert.equal(away.possession, 17);
+  assert.equal(home.possession, 0);
+  assert.equal(away.timeEstimated, 1);
+  assert.equal(away.timeRecorded, 2);
+  assert.equal(home.timeRecorded, 1);
+  assert.equal(home.timePlays, 2);
+  assert.equal(teamStats([applyPlay(ot(), input())], "home").timePlays, 0);
+});
+
+test("a counted third-down run stopped short stays unsuccessful when a subsequent penalty awards the first down", () => {
+  const before = { ...initialState(), ball: 50, down: 3, distance: 15 };
+  const play = applyPlay(before, input({
+    yards: 6, penalties: [foul({ team: "away", yards: 15, spot: "end", mode: "first", keepStats: true })],
+  }));
+  assert.equal(play.after.ball, 71);
+  assert.equal(teamStats([play], "home").thirdAttempts, 1);
+  assert.equal(teamStats([play], "home").thirdMade, 0);
+  assert.equal(teamStats([play], "home").firstDowns, 1);
+  const repeated = applyPlay(before, input({
+    yards: 7, penalties: [foul({ spot: "foul", foulSpot: 57, keepStats: true })],
+  }));
+  assert.equal(repeated.after.down, 3);
+  assert.equal(teamStats([repeated], "home").thirdAttempts, 0);
+});
+
+test("automatic first downs after a kick return or interception belong to the receiving team", () => {
+  for (const kind of ["kickoff", "punt", "pass"] as const) {
+    const play = applyPlay({
+      ...initialState(), phase: kind === "kickoff" ? "kickoff" : "scrimmage",
+    }, input({
+      kind, result: kind === "pass" ? "interception" : "normal", returnSpot: 30,
+      penalties: [foul({ team: "home", timing: "dead", spot: "end", mode: "first", yards: 15 })],
+    }));
+    assert.equal(play.after.ball, 45);
+    assert.equal(play.after.distance, 10);
+    assert.equal(play.after.possession, "away");
+    assert.equal(play.returnPenaltyFirstDowns, 1);
+    assert.equal(teamStats([play], "home").firstDowns, 0);
+    assert.equal(teamStats([play], "home").penaltyYards, 15);
+    assert.equal(teamStats([play], "away").firstDowns, 1);
+    assert.equal(teamStats([play], "away").penaltyFirstDowns, 1);
+    const removed = applyPlay(play.before, { ...play, penalties: [] });
+    assert.equal(removed.returnPenaltyFirstDowns, undefined);
+  }
+});
+
+test("a dead-ball foul before the return team's first snap sets a new line to gain", () => {
+  const play = applyPlay(initialState(), input({
+    kind: "punt", returnSpot: 25, penalties: [
+      foul({ team: "away", timing: "dead", spot: "end", mode: "next", yards: 10 }),
+    ],
+  }));
+  assert.equal(play.after.ball, 15);
+  assert.equal(play.after.distance, 10);
+  assert.equal(play.after.down, 1);
+  assert.equal(teamStats([play], "home").firstDowns, 0);
+  assert.equal(teamStats([play], "away").firstDowns, 0);
+});
+
+test("on fourth down apply a live foul before handing over possession", () => {
+  const state = { ...initialState(), down: 4, ball: 40, distance: 8 };
+  const play = applyPlay(state, input({
+    yards: 3, penalties: [foul({ name: "Facemask", team: "away", spot: "end", mode: "first", keepStats: true, yards: 15 })],
+  }));
+  assert.equal(play.after.possession, "home");
+  assert.equal(play.after.drive, state.drive);
+  assert.equal(play.after.ball, 58);
+  assert.equal(play.after.down, 1);
+  const stats = teamStats([play], "home");
+  assert.equal(stats.fourthAttempts, 1);
+  assert.equal(stats.fourthMade, 0);
+  assert.equal(stats.penaltyFirstDowns, 1);
+  assert.equal(stats.rushingFirstDowns, 0);
+  assert.equal(stats.firstDowns, 1);
+});
+
+test("a touchdown followed by try enforcement cannot earn a phantom penalty first down", () => {
+  const play = applyPlay({ ...initialState(), ball: 90 }, input({
+    yards: 10, penalties: [foul({ team: "away", timing: "dead", spot: "end", mode: "first", halfDistance: true })],
+  }));
+  assert.equal(play.after.phase, "try");
+  assert.equal(play.after.ball, 99);
+  assert.equal(teamStats([play], "away").penaltyYards, 2);
+  assert.equal(play.firstDown, true);
+  assert.equal(teamStats([play], "home").rushingFirstDowns, 1);
+  assert.equal(teamStats([play], "home").penaltyFirstDowns, 0);
+});
+
+test("half distance uses NCAA statistical yard lines without awarding a first down when inches short", () => {
+  const penalized = (ball: number, distance: number, team: Team, mode: Penalty["mode"] = "repeat") =>
+    applyPlay({ ...initialState(), ball, distance }, input({ kind: "penalty", penalties: [
+      foul({ team, halfDistance: true, mode, yards: 15 }),
+    ] }));
+  const back = penalized(3, 10, "home");
+  assert.equal(back.after.ball, 2);
+  assert.equal(teamStats([back], "home").penaltyYards, 1);
+  const short = penalized(95, 3, "away");
+  assert.equal(short.after.ball, 97);
+  assert.equal(short.after.distance, 1);
+  assert.equal(short.penaltyFirstDowns, 0);
+  const first = penalized(95, 3, "away", "first");
+  assert.equal(first.after.ball, 98);
+  assert.equal(first.penaltyFirstDowns, 1);
+  assert.equal(penalized(79, 10, "away", "first").after.ball, 89);
+  const one = penalized(99, 1, "away");
+  assert.equal(one.after.ball, 99);
+  assert.equal(one.after.distance, 1);
+  assert.equal(one.penalties?.[0]?.yards, 0);
+});
+
+test("offside on a failed PAT from the three costs two statistical yards and repeats at the one", () => {
+  const play = applyPlay({ ...initialState(), ball: 97, phase: "try" }, input({
+    kind: "pat", result: "missed", player: "3",
+    penalties: [foul({ team: "away", halfDistance: true, mode: "repeat", yards: 5 })],
+  }));
+  assert.equal(play.after.phase, "try");
+  assert.equal(play.after.ball, 99);
+  assert.equal(play.countsStats, false);
+  assert.equal(teamStats([play], "away").penaltyYards, 2);
+});
+
+test("red zone retains a drive that begins with a false start inside the 20, including the later field goal", () => {
+  const start = { ...initialState(), ball: 81 };
+  const foulPlay = applyPlay(start, input({
+    kind: "penalty", penalties: [foul({ team: "home", timing: "before", mode: "repeat", yards: 5 })],
+  }));
+  assert.equal(foulPlay.after.ball, 76);
+  assert.equal(foulPlay.countsStats, false);
+  const fieldGoal = applyPlay(foulPlay.after, input({ kind: "fieldgoal", result: "good", yards: 41 }));
+  const kick = applyPlay(fieldGoal.after, input({ kind: "kickoff", result: "touchback" }));
+  const all = [foulPlay, fieldGoal, kick];
+  assert.deepEqual(redZonePlays(all, "home").map((p) => p.id), [foulPlay.id, fieldGoal.id]);
+  assert.equal(teamStats(all, "home").redzone, 1);
+  assert.equal(teamStats(all, "home").redzoneScored, 1);
+  assert.equal(teamStats(all, "away").redzone, 0);
+});
+
+test("enforcement can reach the red zone before a snap, but unconfirmed spots and tries cannot", () => {
+  const snap = applyPlay({ ...initialState(), ball: 75 }, input({
+    kind: "penalty", penalties: [foul({ team: "away", yards: 5, mode: "repeat" })],
+  }));
+  assert.equal(teamStats([snap], "home").redzone, 1);
+  const pending = applyPlay({ ...initialState(), ball: 85 }, input({ autoYardsPending: true }));
+  assert.equal(teamStats([pending], "home").redzone, 0);
+  const conversion = applyPlay({ ...initialState(), phase: "try", ball: 97 },
+    input({ kind: "two", result: "good" }));
+  assert.equal(teamStats([conversion], "home").redzone, 0);
 });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { clockLabel } from "#shared/game";
+import { clockLabel, parseClockInput } from "#shared/game";
 const props = withDefaults(
   defineProps<{
     label: string;
@@ -19,21 +19,19 @@ const formatted = computed(() =>
 function enter(event: Event) {
   const input = event.target as HTMLInputElement;
   const raw = input.value.trim();
-  const match = /^(\d{1,2}):([0-5]\d)$/.exec(raw);
   const value = props.clock
-    ? match
-      ? Number(match[1]) * 60 + Number(match[2])
-      : NaN
-    : /^\d+$/.test(raw)
+    ? parseClockInput(raw)
+    : /^-?\d+$/.test(raw)
       ? Number(raw)
       : NaN;
-  if (Number.isInteger(value) && value >= props.min && value <= props.max) {
+  if (value !== null && Number.isInteger(value) && value >= props.min && value <= props.max) {
+    input.value = props.clock ? clockLabel(value) : String(value);
     emit("update:modelValue", value);
     return;
   }
   input.setCustomValidity(
     props.clock
-      ? t("Uhrzeit als MM:SS eingeben.")
+      ? t("Zeit bis {max} eingeben, z. B. 412 für 04:12.", { max: clockLabel(props.max) })
       : t("Gültiger Bereich: {min} bis {max}", {
           min: props.min,
           max: props.max,
@@ -58,11 +56,13 @@ function enter(event: Event) {
       </button>
       <input
         :type="clock ? 'text' : 'number'"
-        :inputmode="clock ? 'text' : 'numeric'"
+        inputmode="numeric"
+        enterkeyhint="done"
         :min="min"
         :max="max"
         :value="formatted"
         :aria-label="label"
+        @focus="($event.target as HTMLInputElement).select()"
         @change="enter"
         @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
       />
@@ -89,7 +89,7 @@ function enter(event: Event) {
 legend {
   padding: 0;
   margin-bottom: 5px;
-  font-size: 0.82rem;
+  font-size: 14px;
   font-weight: 700;
 }
 .situation-stepper div {
@@ -103,11 +103,12 @@ legend {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
-  min-width: 38px;
+  min-width: 44px;
   min-height: 44px;
   border-radius: 6px;
   padding: 0 6px;
   font: inherit;
+  font-size: 16px;
   font-weight: 650;
 }
 .situation-stepper input {

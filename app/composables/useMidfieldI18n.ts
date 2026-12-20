@@ -23,5 +23,9 @@ export function useMidfieldI18n() {
     return translate(locale.value, source, params);
   }
 
-  return { locale, setLocale, t };
+  function playCount(count: number) {
+    return t(count === 1 ? "{count} Spielzug" : "{count} Spielzüge", { count });
+  }
+
+  return { locale, setLocale, t, playCount };
 }

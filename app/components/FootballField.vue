@@ -1,138 +1,133 @@
 <script setup lang="ts">
-import { ArrowRight } from "@lucide/vue";
-import { spotLabel } from "#shared/game";
+import { ArrowLeft, ArrowRight, Check, Minus, Plus } from "@lucide/vue";
+import type { FieldDirection } from "#shared/field";
+import { spotLabel, type State } from "#shared/game";
 const { t } = useMidfieldI18n();
 const props = defineProps<{
-  ball: number;
-  hash?: "left" | "middle" | "right";
-  distance: number;
+  state: State;
   team: string;
   opponent: string;
+  direction: FieldDirection;
   gain: number;
+  interactive: boolean;
+  minimum: number;
+  maximum: number;
+  pending?: boolean;
 }>();
-const emit = defineEmits<{ spot: [number] }>();
-const end = computed(() => Math.min(100, Math.max(0, props.ball + props.gain)));
-const endpoint = computed(() =>
-  end.value === 100
-    ? t("Gegnerische Goalline")
-    : end.value === 0
-      ? t("Eigene Goalline")
-      : spotLabel(end.value),
-);
-function choose(event: PointerEvent) {
-  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-  emit(
-    "spot",
-    Math.round(
-      Math.max(
-        0,
-        Math.min(100, ((event.clientX - rect.left) / rect.width) * 100),
-      ),
-    ),
-  );
+const emit = defineEmits<{ spot: [number]; face: [FieldDirection]; close: [] }>();
+const first = computed(() => props.state.phase === "scrimmage"
+  ? Math.min(100, props.state.ball + props.state.distance) : null);
+const limit = (yard: number) => Math.max(props.minimum, Math.min(props.maximum, yard));
+const preview = ref<number>();
+const committed = computed(() => limit(props.state.ball + (props.interactive ? Number(props.gain) || 0 : 0)));
+const end = computed(() => preview.value ?? committed.value);
+const yards = computed(() => end.value - props.state.ball);
+const signed = computed(() => (yards.value > 0 ? "+" : "") + yards.value);
+const label = computed(() => end.value === 100
+  ? t("Gegnerische Goalline") : end.value === 0 ? t("Eigene Goalline") : spotLabel(end.value));
+const modes = ["fixed", "left", "right"] as const;
+function modeLabel(mode: FieldDirection) {
+  if (mode === "fixed") return t("Angriff immer nach rechts");
+  return t(mode === "left" ? "{team} spielt nach links" : "{team} spielt nach rechts", { team: props.team });
+}
+function change(spot: number) {
+  if (props.interactive) emit("spot", limit(spot));
 }
 </script>
+
 <template>
-  <div class="field-topline">
-    <span
-      ><span class="tiny-dot"></span>
-      {{ t("{team} IN BALLBESITZ", { team }) }}</span
-    ><span>{{ t("ANGRIFFSRICHTUNG") }} <ArrowRight :size="15" /></span>
-  </div>
-  <div class="football-field">
-    <div class="endzone">
-      <span>{{ team }}</span>
-    </div>
-    <div
-      class="playing-field"
-      role="slider"
-      tabindex="0"
-      :aria-label="t('Spielzug-Endpunkt in Yards ab eigener Goalline')"
-      :aria-valuenow="end"
-      :aria-valuetext="
-        t('{spot}, {gain} Yards', {
-          spot: endpoint,
-          gain: (gain > 0 ? '+' : '') + gain,
-        })
-      "
-      :aria-valuemin="0"
-      :aria-valuemax="100"
-      aria-orientation="horizontal"
-      @keydown.right.prevent="emit('spot', Math.min(100, end + 1))"
-      @keydown.left.prevent="emit('spot', Math.max(0, end - 1))"
-      @keydown.up.prevent="emit('spot', Math.min(100, end + 1))"
-      @keydown.down.prevent="emit('spot', Math.max(0, end - 1))"
-      @keydown.home.prevent="emit('spot', 0)"
-      @keydown.end.prevent="emit('spot', 100)"
-      @keydown.page-up.prevent="emit('spot', Math.min(100, end + 10))"
-      @keydown.page-down.prevent="emit('spot', Math.max(0, end - 10))"
-      style="touch-action: pan-y"
-      @pointerdown="
-        ($event.currentTarget as HTMLElement).setPointerCapture(
-          $event.pointerId,
-        );
-        choose($event);
-      "
-      @pointermove="
-        ($event.currentTarget as HTMLElement).hasPointerCapture(
-          $event.pointerId,
-        ) && choose($event)
-      "
-      @pointerup="
-        ($event.currentTarget as HTMLElement).releasePointerCapture(
-          $event.pointerId,
-        )
-      "
-    >
-      <div
-        v-for="n in 9"
-        :key="n"
-        class="yardline"
-        :style="{ left: `${n * 10}%` }"
-      >
-        <span>{{ n <= 5 ? n * 10 : (10 - n) * 10 }}</span
-        ><span>{{ n <= 5 ? n * 10 : (10 - n) * 10 }}</span>
+  <div class="expanded-field">
+    <div class="field-actions">
+      <div class="segmented field-direction" role="group" :aria-label="t('Angriffsrichtung')">
+        <button v-for="mode in modes" :key="mode" type="button" :class="{ selected: direction === mode }"
+          :aria-pressed="direction === mode" :aria-label="modeLabel(mode)" @click="emit('face', mode)">
+          <ArrowLeft v-if="mode === 'left'" :size="17" />
+          {{ mode === "fixed" ? t("Immer") : team }}
+          <ArrowRight v-if="mode !== 'left'" :size="17" />
+        </button>
       </div>
-      <div class="hashmarks upper"></div>
-      <div class="hashmarks lower"></div>
-      <div
-        class="first-line"
-        :style="{ left: `${Math.min(100, ball + distance)}%` }"
-      ></div>
-      <div class="scrimmage-line" :style="{ left: `${ball}%` }">
-        <span
-          class="ball-marker"
-          :style="{
-            top: hash === 'left' ? '36%' : hash === 'right' ? '68%' : '50%',
-          }"
-          >◆</span
-        >
+      <div v-if="interactive" class="field-distance">
+        <button type="button" :aria-label="t('Endpunkt ein Yard zurück')" :disabled="end <= minimum" @click="change(end - 1)">
+          <Minus :size="20" />
+        </button>
+        <output>{{ label }} · {{ signed }} Yds</output>
+        <button type="button" :aria-label="t('Endpunkt ein Yard vor')" :disabled="end >= maximum" @click="change(end + 1)">
+          <Plus :size="20" />
+        </button>
       </div>
-      <div
-        v-if="gain !== 0"
-        class="gain-line"
-        :style="{
-          left: `${Math.min(ball, end)}%`,
-          width: `${Math.abs(end - ball)}%`,
-        }"
-      >
-        <span :style="{ left: gain < 0 ? '0' : '100%' }"
-          >{{ gain > 0 ? "+" : "" }}{{ gain }}</span
-        >
-      </div>
-      <span class="field-center-word">MIDFIELD</span>
+      <button type="button" class="button light finish-field" :aria-label="t('Fertig')" @click="emit('close')">
+        <Check :size="18" /><span>{{ t("Fertig") }}</span>
+      </button>
     </div>
-    <div class="endzone right">
-      <span>{{ opponent }}</span>
+    <FieldTrack :situation="state" :start="state.ball" :end="committed" :team="team" :opponent="opponent" :hashmark="state.hash"
+      :first="first" :left="direction === 'left'" :interactive="interactive" :minimum="minimum" :maximum="maximum"
+      @preview="preview = $event" @spot="change" />
+    <div class="pitch-legend">
+      <span>{{ t("Ball auf {spot}", { spot: spotLabel(state.ball) }) }}</span>
+      <span v-if="first !== null">{{ first === 100 ? t("Gegnerische Goalline") : t("First Down auf {spot}", { spot: spotLabel(first) }) }}</span>
+      <small v-if="direction !== 'fixed'">{{ t(state.overtime ? "Gleiche Richtung für beide Teams in dieser OT." : "Dreht bei Ball- und Seitenwechsel bis zur Pause.") }}</small>
+      <small v-else-if="interactive">{{ t(pending ? "Endpunkt wählen und nach dem Speichern bestätigen." : "Endpunkt antippen → Yards übernehmen") }}</small>
     </div>
-  </div>
-  <div class="field-legend">
-    <span
-      ><i class="line-key"></i>
-      {{ t("Ball auf {spot}", { spot: spotLabel(ball) }) }}</span
-    ><span><i class="line-key first"></i> {{ t("First-down-Linie") }}</span
-    ><span class="field-hint">{{
-      t("Endpunkt antippen → Yards übernehmen")
-    }}</span>
   </div>
 </template>
+
+<style scoped>
+.expanded-field { padding-block: 4px 10px; scroll-margin-top: 74px; }
+.field-actions, .field-direction, .field-distance, .pitch-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.field-actions { justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.field-direction { gap: 3px; }
+.field-direction button, .field-distance button {
+  min-width: 46px;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.field-direction button { padding: 4px 12px; }
+.field-direction button:not(.selected) { color: var(--ink); }
+.field-distance button {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.field-distance output {
+  text-align: center;
+  min-width: 154px;
+  font: 700 22px/1.1 var(--sport-type);
+  font-variant-numeric: tabular-nums;
+}
+.pitch-legend { flex-wrap: wrap; margin-top: 8px; gap: 6px 16px; font-weight: 650; font-size: 14px; }
+.pitch-legend span { display: flex; align-items: center; gap: 6px; }
+.pitch-legend span::before { content: ""; display: inline-block; height: 13px; border-left: 3px solid var(--club-primary); }
+.pitch-legend span + span::before { border-left: 3px dashed #a57700; }
+.pitch-legend small { color: var(--muted); font-size: 13px; margin-left: auto; }
+@media (max-width: 760px) {
+  .field-direction { order: 2; }
+  .field-direction button { padding-inline: 8px; }
+  .field-distance { flex: 1; justify-content: space-between; }
+  .field-distance output { min-width: 0; }
+  .pitch-legend small { margin-left: 0; }
+}
+@media (max-width: 665px) {
+  .field-distance { flex: 1 1 100%; }
+  .field-direction { order: 0; flex: 1; }
+  .field-direction button { padding-inline: 4px; gap: 2px; flex: 1; font-size: 13px; }
+  .field-actions .finish-field { min-width: 46px; padding-inline: 10px; }
+  .pitch-legend { font-size: 13px; }
+}
+@media (max-width: 415px) {
+  .field-actions { display: grid; grid-template-columns: minmax(0, 1fr) 46px; }
+  .field-distance { grid-column: 1/-1; grid-row: 2; }
+  .field-direction { grid-column: 1; grid-row: 1; min-width: 0; }
+  .field-actions .finish-field { grid-column: 2; grid-row: 1; }
+  .finish-field span { display: none; }
+  .field-direction.segmented button { padding-inline: 2px; min-width: 0; font-size: 13px; }
+}
+</style>

@@ -1,39 +1,48 @@
 <script setup lang="ts">
+import type { FieldDirection } from "#shared/field";
+import { changeRecoveryTeam, moveReturnPoint } from "#shared/return-chain";
+import { endZoneOption, returnEnd } from "#shared/end-zone";
+import { addReturn, changeReturner } from "#shared/kicks";
 import { Plus, X, Repeat2 } from "@lucide/vue";
 import {
   other,
   returnType,
+  spotLabel,
+  type ReturnLeg,
   type PlayInput,
   type Team,
   type Penalty,
   type State,
-  type ReturnLeg,
 } from "#shared/game";
 const { t } = useMidfieldI18n();
 const props = defineProps<{
   draft: PlayInput;
-  live?: boolean;
-  penaltiesOpen?: boolean;
-  lateralsOpen?: boolean;
+  assessed?: Penalty[];
+  section?: "penalties" | "laterals" | "returns";
   state: State;
+  fieldDirection: FieldDirection;
+  season: string;
   roster: { number: string; name: string; team: string }[];
   home: string;
   away: string;
 }>();
+const penalties = computed(() => !props.section || props.section === "penalties");
+const laterals = computed(() => !props.section || props.section === "laterals");
+const returns = computed(() => !props.section || props.section === "returns");
 type Preset = {
   name: string;
   yards: number;
   mode?: Penalty["mode"];
   timing?: Penalty["timing"];
 };
-const offenseFouls: Preset[] = [
+const offenseFouls = computed<Preset[]>(() => [
   { name: "False Start", yards: 5, timing: "before" },
   { name: "Holding", yards: 10 },
   { name: "Illegal Formation", yards: 5 },
   { name: "Illegal Motion", yards: 5 },
   { name: "Delay of Game", yards: 5, timing: "before" },
-  { name: "Offensive Pass Interference", yards: 15 },
-];
+  { name: "Offensive Pass Interference", yards: Number(props.season) >= 2026 ? 10 : 15 },
+]);
 const defenseFouls: Preset[] = [
   { name: "Offside", yards: 5 },
   { name: "Defensive Holding", yards: 10, mode: "first" },
@@ -42,7 +51,7 @@ const defenseFouls: Preset[] = [
   { name: "Facemask", yards: 15, mode: "first" },
 ];
 const foulGroups = computed(() => [
-  { side: "Offense", team: props.state.possession, fouls: offenseFouls },
+  { side: "Offense", team: props.state.possession, fouls: offenseFouls.value },
   { side: "Defense", team: other(props.state.possession), fouls: defenseFouls },
 ]);
 const statusOptions = [
@@ -82,21 +91,35 @@ function addPenalty(team: Team, preset?: Preset) {
     safety: false,
   });
 }
-function leg() {
-  const list = (props.draft.returns ||= []);
-  const last = list.at(-1);
-  const team = last
-    ? last.fumbled
-      ? other(last.team)
-      : last.team
-    : other(props.state.possession);
-  const from = last ? (team === last.team ? last.to : 100 - last.to) : 20;
-  const type: ReturnLeg["type"] = last
-    ? last.fumbled
-      ? "fumble"
-      : "lateral"
-    : returnType(props.draft, props.state)!;
-  list.push({ team, from, to: from, player: "", type, fumbled: false });
+function setTiming(foul: Penalty, timing: Penalty["timing"]) {
+  if (timing === foul.timing) return;
+  foul.timing = timing;
+  if (timing === "dead" && foul.spot === "previous") foul.spot = "end";
+  if (timing === "before") {
+    foul.spot = "previous";
+    foul.afterChange = false;
+    foul.carryOver = false;
+  }
+}
+const editor = ref<HTMLDivElement>();
+const lastLeg = computed(() => (props.draft.returns?.length ?? 0) - 1);
+function setPoint(index: number, key: "from" | "to", spot: number) {
+  moveReturnPoint(props.draft.returns ?? [], index, key, spot);
+}
+function selectEnd(r: ReturnLeg, decision?: ReturnLeg["endZone"]) {
+  r.to = 0;
+  r.endZone = decision;
+}
+const endChoices = computed(() => (props.draft.returns ?? []).map((r, i, legs) =>
+  i === legs.length - 1 ? endZoneOption(r, legs[i - 1]) : undefined));
+async function leg() {
+  const type = returnType(props.draft, props.state);
+  if (!type) return;
+  addReturn(props.draft, props.state, type);
+  await nextTick();
+  const field = editor.value?.querySelector<HTMLElement>(".return-field");
+  field?.querySelector<HTMLElement>(".playing-field")?.focus({ preventScroll: true });
+  field?.scrollIntoView({ block: "center" });
 }
 const returnable = computed(
   () =>
@@ -113,17 +136,8 @@ const lateralable = computed(
 );
 </script>
 <template>
-  <div
-    v-if="
-      !live ||
-      penaltiesOpen ||
-      lateralsOpen ||
-      returnable ||
-      draft.returns?.length
-    "
-    class="ruling-editor"
-  >
-    <div v-if="!live || penaltiesOpen" class="foul-presets">
+  <div ref="editor" class="ruling-editor" :class="{ 'return-editor': returns }">
+    <div v-if="penalties" class="foul-presets">
       <fieldset v-for="group in foulGroups" :key="group.side">
         <legend>
           {{ group.side }} · {{ group.team === "home" ? home : away }}
@@ -148,12 +162,8 @@ const lateralable = computed(
         </div>
       </fieldset>
     </div>
-    <div class="ruling-actions">
-      <button v-if="returnable" type="button" class="button light" @click="leg">
-        <Repeat2 :size="18" /> Return
-      </button>
+    <div class="ruling-actions" v-if="laterals && lateralable">
       <button
-        v-if="lateralable && (!live || lateralsOpen)"
         type="button"
         class="button light"
         @click="(draft.laterals ||= []).push({ player: '', yards: 0 })"
@@ -161,7 +171,7 @@ const lateralable = computed(
         <Plus :size="18" /> Lateral
       </button>
     </div>
-    <template v-if="!live || penaltiesOpen">
+    <template v-if="penalties">
       <p class="ruling-hint">
         {{
           t(
@@ -201,7 +211,8 @@ const lateralable = computed(
           />
           <template v-if="f.status === 'accepted'">
             <RuleChoice
-              v-model="f.timing"
+              :model-value="f.timing"
+              @update:model-value="setTiming(f, $event)"
               :label="t('Zeitpunkt')"
               :options="timingOptions"
             />
@@ -218,14 +229,10 @@ const lateralable = computed(
               :max="100"
             />
             <label
-              >{{ t("Straf-Yards")
-              }}<input
-                v-model.number="f.yards"
-                type="number"
-                min="0"
-                max="99"
-                :disabled="f.halfDistance"
-            /></label>
+              >{{ t("Straf-Yards") }}
+              <input v-if="f.halfDistance" type="number" disabled :value="assessed?.[i]?.yards" placeholder="—" />
+              <input v-else v-model.number="f.yards" type="number" min="0" max="99" />
+            </label>
             <RuleChoice v-model="f.mode" label="Down" :options="downOptions" />
             <label class="check-label"
               ><input v-model="f.halfDistance" type="checkbox" />
@@ -263,79 +270,77 @@ const lateralable = computed(
       </label>
     </template>
     <fieldset
-      v-for="(r, i) in draft.returns"
+      v-for="(r, i) in returns ? draft.returns : []"
       :key="`r${i}`"
-      class="ruling-card"
+      class="ruling-card return-card"
     >
-      <legend>Return {{ i + 1 }}</legend>
+      <legend>{{ i === 0 ? "Return" : r.type === "fumble" ? t("Recovery") : "Lateral" }} {{ i + 1 }} · {{ r.team === 'home' ? home : away }}</legend>
       <button
         type="button"
         class="remove-rule"
+        v-if="i === lastLeg"
         :aria-label="t('Return {n} entfernen', { n: i + 1 })"
         @click="draft.returns?.splice(i, 1)"
       >
         <X :size="18" />
       </button>
-      <div class="ruling-grid">
-        <label
-          >Team<select v-model="r.team" @change="r.player = ''">
+      <ReturnField v-if="i === lastLeg" :follow="i > 0" :leg="r" :state="state" :home="home" :away="away"
+        :direction="fieldDirection" @change="(key, spot) => setPoint(i, key, spot)" />
+      <div class="ruling-grid return-grid">
+        <label v-if="i === lastLeg && draft.returns?.[i - 1]?.fumbled"
+          >Team<select :value="r.team" @change="changeRecoveryTeam(draft.returns ?? [], i, ($event.target as HTMLSelectElement).value as Team)">
             <option value="home">{{ home }}</option>
             <option value="away">{{ away }}</option>
           </select></label
         >
-        <label
-          >{{ t("Spieler")
-          }}<select v-model="r.player">
-            <option value="">{{ t("Offen") }}</option>
-            <option
-              v-for="p in roster.filter((p) => p.team === r.team)"
-              :key="p.number"
-              :value="p.number"
-            >
-              #{{ p.number }} {{ p.name }}
-            </option>
-          </select></label
-        >
-        <label
-          >{{ t("Typ")
-          }}<select v-model="r.type">
-            <option value="punt">Punt</option>
-            <option value="kickoff">Kickoff</option>
-            <option value="fieldgoal">Field Goal</option>
-            <option value="interception">Interception</option>
-            <option value="fumble">Recovery</option>
-            <option value="lateral">Lateral</option>
-          </select></label
+        <JerseySelect :model-value="r.player" :label="t('Returner')" :players="roster.filter(p => p.team === r.team)"
+          @update:model-value="changeReturner(draft, i, $event)" />
+        <label v-if="i === lastLeg" class="check-label"
+          ><input v-model="r.fumbled" type="checkbox" @change="r.endZone = undefined" />
+          {{ t("Fumble am Ende") }}</label
         >
         <BallSpotInput
-          v-model="r.from"
+          :model-value="r.from" @update:model-value="setPoint(i, 'from', $event)"
           :label="t('Return von')"
           :min="0"
           :max="100"
         />
         <BallSpotInput
-          v-model="r.to"
+          :model-value="r.to" @update:model-value="setPoint(i, 'to', $event)"
           :label="t('Return bis')"
           :min="0"
           :max="100"
         />
-        <label class="check-label"
-          ><input v-model="r.fumbled" type="checkbox" />
-          {{ t("Fumble am Ende") }}</label
-        >
       </div>
-      <p>
-        {{ r.to - r.from }} Yards ·
+      <div v-if="endChoices[i]" class="end-decision" role="group" :aria-label="t('Endzonenentscheidung')">
+        <button type="button" class="button light" :aria-pressed="!!r.endZone" @click="selectEnd(r, endChoices[i])">
+          {{ endChoices[i] === "touchback" ? "Touchback" : t("Momentum-Regel") }}
+        </button>
+        <button type="button" class="button light" :aria-pressed="!r.endZone && r.to === 0" @click="selectEnd(r)">Safety</button>
+      </div>
+      <p v-if="r.endZone" role="status">
+        <strong>{{ spotLabel(returnEnd(r)) }} · </strong>
+        {{ t(r.endZone === "momentum"
+          ? "Nur bei bestätigter Entscheidung. Ball am ursprünglichen Fang- oder Recovery-Spot."
+          : "An der eigenen Goal Line gesichert. Touchback nur nach Entscheidung der Officials.") }}
+      </p>
+      <p v-else>
+        {{ r.to - r.from }} {{ Math.abs(r.to - r.from) === 1 ? "Yard" : "Yards" }} ·
         {{
           r.to === 100
             ? "Touchdown"
             : r.to === 0
               ? "Safety"
               : t("Ball im Feld")
-        }}. {{ t("Nach Fumble eine Recovery ergänzen.") }}
+        }}. <span v-if="r.fumbled">{{ t("Nach Fumble eine Recovery ergänzen.") }}</span>
       </p>
     </fieldset>
-    <template v-if="!live || lateralsOpen">
+    <div v-if="returns && returnable" class="ruling-actions">
+      <button type="button" class="button light" @click="leg">
+        <Repeat2 :size="18" /> {{ draft.returns?.length ? draft.returns.at(-1)?.fumbled ? t("Recovery") : "Lateral" : "Return" }}
+      </button>
+    </div>
+    <template v-if="laterals">
       <fieldset
         v-for="(l, i) in draft.laterals"
         :key="`l${i}`"
@@ -351,19 +356,7 @@ const lateralable = computed(
           <X :size="18" />
         </button>
         <div class="ruling-grid">
-          <label
-            >{{ t("Empfänger")
-            }}<select v-model="l.player">
-              <option value="">{{ t("Wählen") }}</option>
-              <option
-                v-for="p in roster.filter((p) => p.team === state.possession)"
-                :key="p.number"
-                :value="p.number"
-              >
-                #{{ p.number }} {{ p.name }}
-              </option>
-            </select></label
-          >
+          <JerseySelect v-model="l.player" :label="t('Empfänger')" :players="roster.filter(p => p.team === state.possession)" />
           <label
             >{{ t("Yards ab Lateral")
             }}<input v-model.number="l.yards" type="number"
@@ -381,6 +374,27 @@ const lateralable = computed(
   </div>
 </template>
 <style scoped>
+.end-decision { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 10px 0; }
+.end-decision .button { min-height: 46px; padding-inline: 12px; }
+.end-decision .button[aria-pressed="true"] { color: var(--on-primary); background: var(--club-primary); }
+.ruling-editor.return-editor { padding-block: 0; }
+.ruling-editor.return-editor .return-card { margin-block: 8px; padding-block: 24px 8px; }
+.return-card p { margin-block: 8px 0; font-size: 14px; }
+.return-grid { align-items: end; }
+.return-grid .jersey-select + .ball-spot-input { grid-column-start: 1; }
+.return-grid :deep(.ball-spot-controls) { gap: 5px; }
+.return-grid :deep(.ball-side) { gap: 4px; }
+.return-grid :deep(.ball-side button) { padding-inline: 5px; }
+.return-grid :deep(.situation-stepper input) { padding: 2px; min-height: 44px; width: 52px; }
+.ruling-editor .check-label { min-height: 48px; font-size: 14px; cursor: pointer; }
+.ruling-editor .ruling-actions button { min-height: 44px; }
+@media (max-width: 700px) {
+  .ruling-editor { padding: 10px; }
+  .ruling-card { margin: 10px 0; padding: 20px 10px 10px; min-width: 0; }
+  .ruling-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .return-grid :deep(.situation-stepper input) { width: 44px; }
+  .return-grid :deep(.ball-side button) { padding-inline: 2px; }
+}
 .foul-presets {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
@@ -399,7 +413,7 @@ const lateralable = computed(
   gap: 5px;
 }
 .foul-presets button {
-  min-height: 42px;
+  min-height: 44px;
   padding: 5px 9px;
   font-size: 0.85rem;
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { X } from "@lucide/vue";
-const props = defineProps<{ initialSpot: number }>();
+const props = defineProps<{ initialSpot: number; allowEndZone?: boolean }>();
 const emit = defineEmits<{ confirm: [spot: number]; close: [] }>();
 const { t } = useMidfieldI18n();
 const dialog = ref<HTMLDialogElement>();
@@ -24,7 +24,7 @@ onMounted(() => dialog.value?.showModal());
     <BallSpotInput
       v-model="spot"
       :min="0"
-      :max="99"
+      :max="allowEndZone ? 100 : 99"
       :label="t('Returnbeginn')"
     />
     <button type="button" class="button primary" @click="emit('confirm', spot)">

@@ -38,7 +38,8 @@ const { t } = useMidfieldI18n();
   gap: 4px;
 }
 .rule-buttons button {
-  min-height: 42px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 5px 9px;
   border: 1px solid var(--line);
   border-radius: 6px;

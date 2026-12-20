@@ -19,47 +19,40 @@
 }
 
 .app-shell .topbar {
-  padding-inline: max(20px, calc((100vw - 1216px) / 2));
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding-inline: max(20px, env(safe-area-inset-left), calc((100% - 1264px) / 2))
+    max(20px, env(safe-area-inset-right), calc((100% - 1264px) / 2));
+  min-height: calc(60px + env(safe-area-inset-top));
+  gap: 10px;
   background: var(--canvas);
   border-bottom: 1px solid var(--line);
 }
+.app-shell .breadcrumb,
+.app-shell .topbar-right {
+  flex: none;
+  gap: 4px;
+}
+.app-shell .breadcrumb {
+  gap: 10px;
+}
 .app-shell .app-wordmark {
   display: inline-flex;
-  gap: 8px;
   align-items: center;
-  color: var(--ink);
-  min-height: 52px;
-  font: 700 30px/0.95 var(--sport-type);
-  letter-spacing: -1.3px;
-  transform: skewX(-9deg);
+  min-height: 48px;
 }
-.app-wordmark::before {
-  content: "";
+.app-wordmark img {
   display: block;
-  width: 30px;
-  height: 23px;
-  background: currentColor;
-  clip-path: polygon(
-    0 0,
-    30% 0,
-    45% 49%,
-    68% 0,
-    100% 0,
-    92% 100%,
-    65% 100%,
-    70% 44%,
-    45% 81%,
-    36% 81%,
-    24% 43%,
-    22% 100%,
-    0 100%
-  );
+  width: clamp(112px, 11vw, 144px);
+  height: auto;
 }
 .app-shell .breadcrumb > .topbar-divider,
 .app-shell .breadcrumb > .current-view {
   display: none;
 }
 .app-shell .breadcrumb > .demo-pill {
+  display: inline-flex;
   gap: 5px;
   align-items: center;
   padding: 0;
@@ -76,14 +69,44 @@
   border: 1px solid var(--muted);
   border-radius: 50%;
 }
-.app-shell .offline-state {
-  padding: 6px 9px;
-  max-width: 100px;
+.app-shell .topbar .icon-button:not(.focus-access) {
+  display: grid;
+  min-width: 44px;
+  min-height: 44px;
+}
+.app-shell .topbar .offline-state {
+  position: relative;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  text-align: left;
   white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: center;
-  line-height: 1.25;
+  line-height: 1.15;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
   background: var(--surface-soft);
+  border-radius: 8px;
+}
+.offline-state span {
+  width: min-content;
+  max-width: 118px;
+}
+.app-shell .topbar .offline-state.attention {
+  color: var(--on-secondary);
+  background: var(--club-secondary);
+}
+.offline-check {
+  position: absolute;
+  bottom: 6px;
+  left: 21px;
+  border-radius: 50%;
+  color: var(--on-primary);
+  background: var(--club-primary);
 }
 .app-shell .tab-dock {
   background: var(--surface);
@@ -92,22 +115,36 @@
   color: var(--ink);
   font-weight: 700;
   border: 1px solid transparent;
+  min-width: 44px;
 }
 .app-shell .tab-dock button.active {
   border-color: var(--ink);
-  box-shadow: inset 0 -3px
-    color-mix(in srgb, var(--on-primary) 25%, transparent);
+}
+.app-shell .tab-dock .more-tabs {
+  display: none;
+}
+.more-navigation {
+  display: grid;
+  gap: 10px;
+}
+.more-navigation .button {
+  justify-content: flex-start;
+  font-size: 16px;
+  min-height: 56px;
+}
+.more-navigation .button[aria-current] {
+  background: var(--club-primary);
+  color: var(--on-primary);
+}
+.more-navigation .button svg:last-child:not(:only-of-type) {
+  margin-left: auto;
 }
 @media (min-width: 900px) {
   .app-shell .workspace {
     padding-bottom: env(safe-area-inset-bottom);
   }
   .app-shell .topbar {
-    min-height: 70px;
-    gap: 12px;
-  }
-  .app-shell .topbar-right {
-    gap: 3px;
+    min-height: calc(64px + env(safe-area-inset-top));
   }
   .app-shell .topbar .tab-dock {
     position: static;
@@ -120,14 +157,15 @@
     background: transparent;
   }
   .app-shell .topbar .tab-dock button {
-    flex: 0 1 auto;
+    flex: none;
     flex-direction: row;
     gap: 5px;
     width: auto;
-    min-height: 52px;
-    padding-inline: clamp(9px, 1vw, 15px);
+    min-height: 48px;
+    padding-inline: clamp(8px, .84vw, 13px);
     font-size: 14px;
     border-radius: 8px;
+    white-space: nowrap;
   }
   .topbar .tab-dock button svg {
     display: none;
@@ -136,37 +174,102 @@
     bottom: max(16px, env(safe-area-inset-bottom));
   }
 }
-@media (min-width: 900px) and (max-width: 1190px) {
-  .app-shell .topbar {
-    padding-inline: 16px;
-    gap: 6px;
-  }
-  .app-shell .topbar-right .save-state {
-    display: none;
-  }
-}
-@media (min-width: 1200px) {
+@media (min-width: 1300px) {
   .topbar .tab-dock button svg {
     display: block;
     width: 17px;
     height: 17px;
   }
 }
-@media (max-width: 640px) {
+@media (max-width: 1399px) {
+  .app-shell .topbar-right .save-state {
+    display: none;
+  }
+}
+@media (min-width: 900px) and (max-width: 1079px) {
   .app-shell .topbar {
     padding-inline: 12px;
+    gap: 6px;
   }
-  .app-shell .app-wordmark {
-    font-size: 24px;
-    gap: 5px;
+  .app-shell .breadcrumb,
+  .app-shell .topbar-right {
+    gap: 3px;
   }
-  .app-wordmark::before {
-    width: 21px;
-    height: 18px;
+  .app-shell .topbar .tab-dock button {
+    padding-inline: 7px;
+  }
+}
+@media (min-width: 900px) and (max-width: 969px), (max-width: 480px) {
+  .topbar .offline-state span,
+  .app-shell .topbar-right > .icon-button:last-of-type {
+    display: none;
+  }
+  .offline-check {
+    left: 24px;
+  }
+}
+@media (max-width: 899px) {
+  .app-shell .tab-dock {
+    padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right));
+    gap: 4px;
+  }
+  .app-shell .tab-dock button {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+    padding-inline: 2px;
+    line-height: 1.1;
+  }
+}
+@media (max-width: 640px) {
+  .app-shell .topbar {
+    min-height: calc(54px + env(safe-area-inset-top));
+    padding-inline: 10px;
+    gap: 4px;
+  }
+  .app-shell .topbar-right,
+  .app-shell .breadcrumb {
+    gap: 2px;
   }
   .app-shell .tab-dock button {
     min-height: 54px;
+    font-size: 11px;
     border-radius: 8px;
+  }
+  .app-wordmark img {
+    width: 106px;
+  }
+}
+@media (max-width: 480px) {
+  .app-shell .tab-dock .secondary-tab {
+    display: none;
+  }
+  .app-shell .tab-dock .more-tabs {
+    display: flex;
+  }
+  .app-shell .topbar {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 370px) {
+  .app-shell .breadcrumb {
+    position: relative;
+  }
+  .app-shell .breadcrumb > .demo-pill {
+    position: absolute;
+    top: 2px;
+    left: 0;
+    gap: 3px;
+    font-size: 8px;
+    pointer-events: none;
+  }
+  .app-shell .breadcrumb > .demo-pill::before {
+    width: 5px;
+    height: 5px;
+  }
+  .app-wordmark img {
+    width: 92px;
+    margin-top: 8px;
   }
 }
 
@@ -198,8 +301,6 @@
 .app-shell:not(.native-live) .fl-score + :is(.panel, .dashboard-toolbar) {
   margin-top: 18px;
 }
-.app-shell .dashboard-toolbar > span,
-.app-shell .dashboard-toolbar .segmented button:not(.selected),
 .app-shell .playbook-panel .segmented button:not(.selected) {
   color: var(--muted);
 }
@@ -246,14 +347,12 @@
     .drawer
   )
   :is(.button, .segmented button),
-.app-shell .history-filters button,
-.app-shell .playbook-tabs button,
-.app-shell .theme-presets button {
+    .app-shell .playbook-tabs button,
+    .app-shell .theme-presets button {
   min-height: 48px;
   font-weight: 700;
 }
-.app-shell .playbook-tabs button,
-.app-shell .history-filters button {
+.app-shell .playbook-tabs button {
   background: var(--surface-soft);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -283,8 +382,7 @@
 .app-shell .workspace-footer {
   border-color: var(--line);
 }
-.app-shell .drawer-heading .icon-button,
-.app-shell .roster-player .icon-button {
+.app-shell .drawer-heading .icon-button {
   min-width: 48px;
   min-height: 48px;
   background: var(--surface-soft);
@@ -296,41 +394,428 @@
   letter-spacing: -0.5px;
 }
 
+/* WebKit can force a 23px native menu and discard padding. Keep the native
+   picker, but draw the closed control so it respects touch size and icons. */
+:is(.app-shell, .profile-page) select:not([multiple]):not([size]) {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 39%, currentColor 40% 60%, transparent 61%),
+    linear-gradient(135deg, transparent 39%, currentColor 40% 60%, transparent 61%);
+  background-repeat: no-repeat;
+  background-position: right 17px center, right 11px center;
+  background-size: 6px 6px;
+  padding-right: 32px;
+  cursor: pointer;
+}
+@media (forced-colors: active) {
+  :is(.app-shell, .profile-page) select:not([multiple]):not([size]) {
+    appearance: auto;
+    background-image: none;
+  }
+}
+
 /* A native selector stays reachable while capturing a play, including offline. */
 .app-shell .topbar select.language-switch {
-  width: auto;
+  width: 58px;
   min-width: 58px;
   min-height: 44px;
-  padding: 0 5px;
+  padding: 0 24px 0 8px;
+  background-position: right 13px center, right 7px center;
   border: 1px solid var(--line);
   border-radius: 8px;
   background-color: var(--surface);
   color: var(--ink);
   font:
-    700 14px/1.2 "DM Sans",
+    700 16px/1.2 "DM Sans",
     sans-serif;
   cursor: pointer;
 }
-@media (min-width: 900px) and (max-width: 1040px) {
-  .app-shell .topbar .tab-dock button {
-    padding-inline: 7px;
+
+/* Keep the game context within reach without a second field editor on every tab. */
+.app-shell .page-heading.view-heading {
+  min-height: 48px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.app-shell .view-heading h1 { margin: 0; }
+.app-shell .view-heading p { max-width: 46ch; margin-top: 6px; }
+.view-heading .heading-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.view-heading .button {
+  font-size: 15px;
+  padding-inline: 14px;
+  min-height: 48px;
+}
+.app-shell .view-heading .match-link {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--club-primary);
+  color: var(--on-primary);
+}
+.match-link b { font: 700 20px/1.1 var(--sport-type); }
+.match-link span { font-size: 13px; font-variant-numeric: tabular-nums; }
+.app-shell .game-launch {
+  padding: 14px 18px;
+  margin-block: 14px;
+}
+.game-launch .button { font-size: 16px; }
+.game-launch .eyebrow { display: none; }
+.game-launch h2 { margin: 0 0 5px; }
+.app-shell .setup-cards, .app-shell .setup-tools { gap: 14px; }
+.app-shell .setup-card {
+  min-height: 158px;
+  padding: 18px;
+}
+.app-shell .setup-card > strong {
+  margin: 0 0 6px;
+  font-size: 35px;
+}
+.app-shell .setup-card > p {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+.app-shell .setup-card-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  font-size: 14px;
+}
+.app-shell .setup-card-icon { top: 16px; right: 18px; }
+.app-shell .setup-tools { margin-top: 14px; }
+.app-shell .setup-tools > button { padding: 16px 18px; }
+.app-shell .setup-tools strong { font-size: 16px; }
+.app-shell .setup-tools small { font-size: 13px; margin-top: 3px; }
+.app-shell .workspace-footer, .app-shell .workspace-footer > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.app-shell :is(.dashboard-toolbar, .playbook-panel) .segmented button,
+.app-shell .playbook-tabs button,
+.app-shell .playbook-entries button {
+  font-size: 14px;
+  font-weight: 650;
+}
+.app-shell .playbook-entries button span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.app-shell .playbook-form label,
+.app-shell .section-description {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.app-shell .playbook-form :is(input, select) { font-size: 16px; }
+.app-shell .drawer {
+  overscroll-behavior: contain;
+}
+html:has(dialog[open]) { overflow: hidden; }
+@media (max-width: 680px) {
+  .app-shell .page-heading.view-heading { align-items: start; gap: 10px; }
+  .view-heading .heading-actions {
+    flex-direction: row;
+    width: 100%;
+    justify-content: space-between;
   }
-  .app-shell .topbar .breadcrumb {
+  .app-shell .view-heading .button {
+    padding-inline: 10px;
+    font-size: 14px;
+    min-height: 46px;
+  }
+  .view-heading .match-link { flex: 1 1 185px; }
+  .view-heading .match-link > svg { display: none; }
+  .view-heading .match-link b { font-size: 18px; }
+  .app-shell .setup-card { min-height: 148px; }
+  .app-shell .setup-tools, .app-shell .setup-cards { gap: 10px; }
+  .app-shell .setup-card > p, .app-shell .setup-card-footer { font-size: 14px; }
+  .app-shell .setup-tools small { display: block; }
+}
+
+.app-shell .toast-message {
+  width: max-content;
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 12px 18px;
+  line-height: 1.4;
+  font-size: 15px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.app-shell .toast-message svg {
+  flex: none;
+}
+.app-shell .toast-message.warning {
+  color: #5c3109;
+  background: #ffedc7;
+  border-color: #ba8a46;
+}
+.app-shell .storage-alert {
+  padding: 14px clamp(12px, 2.4vw, 36px);
+}
+.app-shell .storage-alert p { font-size: 15px; }
+.app-shell .storage-alert .button { min-height: 48px; }
+
+.app-shell :is(input,textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+/* A visible selection state even when a club color is close to the paper
+   or night surface. Never change the entered color to achieve contrast. */
+.app-shell.subtle-primary :is(button[aria-pressed=true], button[aria-current=page], .button.primary) {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.app-shell.similar-colors .play-action-bar .save-play-action {
+  box-shadow: 0 0 0 2px var(--on-primary);
+}
+.app-shell .drawer-backdrop .toast-message {
+  bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+.app-shell .view-heading .export-button { margin-top: 0; }
+.app-shell .drawer {
+  width: min(515px, 100%);
+  padding: max(14px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) 18px;
+}
+.app-shell .drawer-heading {
+  position: sticky;
+  top: calc(-1 * max(14px, env(safe-area-inset-top)));
+  z-index: 3;
+  background: var(--surface);
+  padding-block: 8px;
+  margin-bottom: 10px;
+}
+.app-shell .drawer :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink);
+  font-size: 16px;
+  background: var(--canvas);
+  border-color: var(--line);
+}
+.app-shell .drawer select { min-height: 48px; }
+.app-shell .drawer p, .app-shell .preference-body p {
+  margin: 10px 0 16px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.48;
+}
+.app-shell .drawer .drawer-section, .app-shell .drawer .backup-section {
+  margin-top: 18px;
+  padding-top: 16px;
+}
+.app-shell .drawer :is(.drawer-section, .backup-section):first-child, .app-shell #tablet-preferences {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.app-shell .drawer :is(.team-fields label, .drawer-section label) {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.app-shell .drawer #tablet-preferences label.tablet-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  min-height: 54px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  margin: 0;
+}
+.app-shell .drawer input[type=checkbox], .game-analysis .report-search input[type=checkbox] {
+  flex: none;
+  width: 24px;
+  min-height: 24px;
+  height: 24px;
+  accent-color: var(--club-primary);
+}
+.app-shell .drawer .preference-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 4px;
+  border-radius: 10px;
+  gap: 3px;
+  background: var(--surface-soft);
+  margin-bottom: 20px;
+}
+.preference-tabs button {
+  min-height: 48px;
+  font-size: 15px;
+  font-weight: 700;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  border-radius: 7px;
+}
+.preference-tabs button[aria-pressed=true] {
+  color: var(--on-primary);
+  background: var(--club-primary);
+}
+.night-mode .preference-tabs button[aria-pressed=true] { box-shadow: inset 0 0 0 2px currentColor; }
+.preference-body .team-fields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) 98px;
+}
+.preference-body .team-fields input { width: 100%; }
+.logo-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 20px;
+}
+.logo-control img { width: 64px; height: 64px; object-fit: contain; }
+.logo-control span { font-size: 14px; color: var(--muted); }
+.app-shell .drawer .color-settings {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 12px 0 18px;
+}
+.app-shell .color-settings label { grid-template-rows: 60px auto 1fr 48px; }
+.app-shell .color-settings strong { font-size: 15px; color: var(--ink); }
+.app-shell .color-settings span { font-size: 13px; line-height: 1.3; }
+.app-shell .color-settings input.hex-input { font-size: 16px; height: 48px; padding: 5px; }
+.app-shell .drawer .preset-label { font-size: 13px; color: var(--muted); }
+.app-shell .drawer .theme-presets { gap: 8px; display: flex; flex-wrap: wrap; }
+.app-shell .drawer .theme-presets button {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  padding: 9px;
+  justify-items: center;
+  min-width: 76px;
+  background: var(--canvas);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font-size: 14px;
+}
+.app-shell .theme-presets button[aria-pressed=true] { box-shadow: inset 0 0 0 2px currentColor; }
+.app-shell .theme-presets button span { display: flex; }
+.app-shell .theme-presets i { height: 20px; width: 20px; border: 1px solid var(--line); }
+.app-shell .drawer .drawer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.app-shell .drawer .drawer-actions .button { flex: 1 1 auto; }
+.app-shell .drawer .button { font-size: 15px; min-height: 48px; }
+.app-shell .drawer .full-backup { width: 100%; }
+.app-shell .drawer .recovery-download { margin-top: 12px; }
+.app-shell .drawer .backup-preview { overflow-wrap: anywhere; }
+.app-shell .drawer .error-message { color: var(--ink); }
+@media (max-width: 380px) {
+  .app-shell .drawer { padding-inline: 12px; }
+  .app-shell .drawer .color-settings { gap: 6px; }
+  .app-shell .drawer .color-settings input.hex-input { font-size: 14px; }
+  .app-shell .drawer .color-settings span { overflow-wrap: anywhere; }
+  .app-shell .drawer .theme-presets button { font-size: 12px; }
+}
+
+/* Short landscape windows use one navigation row and keep the bottom clear. */
+@media (min-width: 681px) and (max-height: 730px) {
+  .app-shell .topbar {
+    min-height: calc(54px + env(safe-area-inset-top));
     gap: 6px;
   }
+  .app-shell.native-live .toast-message { bottom: calc(79px + env(safe-area-inset-bottom)); }
 }
-@media (max-width: 420px) {
-  .app-shell .topbar,
-  .app-shell .topbar-right,
-  .app-shell .topbar .breadcrumb {
-    gap: 4px;
+@media (min-width: 681px) and (max-width: 899px) and (max-height: 730px) {
+  .app-shell .topbar { padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right)); }
+  .app-shell .app-wordmark img { width: 98px; }
+  .app-shell .breadcrumb, .app-shell .topbar-right { gap: 2px; }
+  .app-shell .topbar .tab-dock {
+    position: static;
+    flex: 1;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    gap: 2px;
   }
-  .app-shell .topbar .offline-state {
-    max-width: 62px;
+  .app-shell .topbar .tab-dock button {
+    min-height: 46px;
+    flex-direction: row;
+    font-size: 13px;
+    min-width: 44px;
+    border-radius: 8px;
   }
+  .app-shell .topbar .tab-dock button svg, .app-shell .topbar .tab-dock .secondary-tab,
+  .app-shell .topbar-right > .icon-button:last-of-type, .topbar .offline-state span { display: none; }
+  .app-shell .topbar .tab-dock .more-tabs { display: flex; }
+  .offline-check { left: 24px; }
+  .app-shell .workspace { padding-bottom: env(safe-area-inset-bottom); }
+  .app-shell.native-live .workspace { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .app-shell.native-live .toast-message { bottom: calc(79px + env(safe-area-inset-bottom)); }
 }
-@media (max-width: 370px) {
-  .app-shell .topbar { padding-inline: 6px; }
-  .app-shell .app-wordmark::before { display: none; }
-  .app-shell .topbar .breadcrumb > .demo-pill { font-size: 9px; }
+
+/* Allow room for the profile menu alongside game navigation. */
+@media (min-width: 481px) and (max-width: 540px) {
+  .app-shell .topbar .offline-state span { display: none; }
+}
+@media (min-width: 1300px) {
+  .app-shell .topbar .tab-dock button { padding-inline: 7px; }
+}
+@media (min-width: 1400px) {
+  .app-shell .topbar { padding-inline: max(20px, calc((100% - 1320px) / 2)); }
+}
+.app-shell button:enabled:active { filter: brightness(.8); outline: 2px solid currentColor; outline-offset: -3px; }
+.app-shell .app-wordmark { position: relative; }
+.possession-popup {
+  pointer-events: none;
+  position: fixed;
+  inset-block-start: calc(76px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: center;
+  gap: 5px 14px;
+  max-width: 95vw;
+  width: max-content;
+  padding: 14px 22px;
+  border: 2px solid var(--club-secondary);
+  border-radius: 14px;
+  background: var(--club-primary);
+  color: var(--on-primary);
+  box-shadow: 0 8px 24px #0003;
+}
+.possession-popup small { grid-column: 1 / -1; font-weight: 650; }
+.possession-popup strong { font: 700 27px/1.1 var(--sport-type); }
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell .app-wordmark img { animation: midfield-reveal .72s cubic-bezier(.2,.8,.2,1) both; }
+  .app-shell .app-wordmark::after {
+    content: ""; position: absolute; inset: auto 0 1px; height: 3px;
+    background: var(--ink); transform-origin: left; animation: midfield-stripe .95s both;
+  }
+  .possession-popup { animation: possession-fade 2.45s both; }
+  .possession-popup strong { animation: possession-arrive .42s ease-out both; }
+}
+@keyframes midfield-reveal {
+  from { clip-path: polygon(0 0, 0 0, 0 100%, 0 100%); transform: translateX(-6px); }
+  to { clip-path: polygon(0 0, 115% 0, 100% 100%, 0 100%); transform: none; }
+}
+@keyframes midfield-stripe {
+  0% { transform: scaleX(0); } 55% { transform: scaleX(1); } 100% { transform: scaleX(1); opacity: 0; }
+}
+@keyframes possession-fade { 0%, 100% { opacity: 0; } 8%, 90% { opacity: 1; } }
+@keyframes possession-arrive { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@media (max-width: 1100px) and (min-width: 900px) {
+  .app-shell .topbar .tab-dock button { padding-inline: 5px; font-size: 13px; }
+  .topbar .offline-state span { display: none; }
+}
+@media (max-width: 410px), (min-width: 900px) and (max-width: 970px) {
+  .app-shell .breadcrumb > .demo-pill { position: absolute; top: 0; font-size: 8px; }
+  .app-shell .app-wordmark img { width: 84px; margin-top: 6px; }
+}
+@media (max-width: 359px) {
+  .app-shell .app-wordmark img { width: 66px; }
+  .app-shell .topbar-right { gap: 0; }
 }

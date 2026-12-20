@@ -6,6 +6,7 @@ import {
   invitedRosterPlayer,
   profileLink,
   readProfileHash,
+  readProfileReply,
   validPlayerProfile,
   validProfileDirectory,
 } from "../shared/profiles";
@@ -101,4 +102,26 @@ test("malformed external profile links and invalid field lengths are rejected", 
   assert.throws(() =>
     readProfileHash("#midfield-invite=nonsense&team=My+team"),
   );
+});
+
+test("pasting a response into an installed app requires an open invite for this team", () => {
+  const away = createInvite("away");
+  const home = createInvite("home");
+  const directory = { teams: {}, invites: [away, home] };
+  const base = "https://midfield.example/sideline/#roster";
+  const reply = { kind: "player" as const, id: home.id, player };
+  const link = profileLink(base, reply);
+  assert.deepEqual(readProfileReply(" \n" + link + " ", base, directory, "home"), reply);
+  assert.throws(() => readProfileReply(link, base, directory, "away"), /anderen Team/);
+  assert.throws(() => readProfileReply(link, base, emptyProfileDirectory(), "home"), /nicht offen/);
+  const issue = profileLink(base, { kind: "invite", id: away.id, teamName: "Visitor" });
+  for (const bad of [issue, "#roster", "", link + "&number=0", link + "&midfield-invite=" + away.id,
+    link.replace("/sideline/", "/wrong/"), link.replace("midfield.example", "other.example")])
+    assert.throws(() => readProfileReply(bad, base, directory, "home"), /vollständigen Profillink/);
+});
+test("profile links reject ambiguous IDs and duplicated form fields", () => {
+  const home = createInvite("home");
+  const hash = new URL(profileLink("https://midfield.example/", { kind: "player", id: home.id, player })).hash;
+  for (const suffix of ["&name=Doe", "&bio=", "&midfield-player=" + home.id, "&midfield-invite=" + home.id + "&team=DUS"])
+    assert.throws(() => readProfileHash(hash + suffix), /ungültig/);
 });

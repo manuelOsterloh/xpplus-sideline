@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight } from "@lucide/vue";
+import { Check, ChevronDown, ChevronRight, ChevronLeft } from "@lucide/vue";
+import { fieldX, hashPosition } from "#shared/field";
 import { clockLabel, spotLabel, type State } from "#shared/game";
 const { t } = useMidfieldI18n();
 
 const props = defineProps<{
   state: State;
+  left: boolean;
+  pending?: boolean;
+  notice?: string;
+  endSpot?: number;
   expanded: "field" | "score" | "clock" | "controls" | null;
   club: {
     name: string;
@@ -15,23 +20,14 @@ const props = defineProps<{
   };
 }>();
 const emit = defineEmits<{
-  settings: [];
-  situation: [section: "score" | "clock"];
+  settings: [section: "club" | "game"];
+  situation: [section: "score" | "clock" | "field"];
   spot: [value: number];
 }>();
-const previewBall = ref<number | null>(null);
-const ball = computed(() => previewBall.value ?? props.state.ball);
-const hashHeight = computed(() =>
-  props.state.hash === "left"
-    ? "36%"
-    : props.state.hash === "right"
-      ? "68%"
-      : "50%",
+const { position: ball, events: sliderEvents } = useSpotSlider(
+  () => props.endSpot ?? props.state.ball, (spot) => emit("spot", spot),
 );
-function placeBall(event: Event) {
-  emit("spot", Number((event.target as HTMLInputElement).value));
-  previewBall.value = null;
-}
+const hashHeight = computed(() => hashPosition(props.state.hash, props.left));
 
 const offense = computed(() =>
   props.state.possession === "home"
@@ -59,7 +55,7 @@ const possessionText = computed(() => {
 });
 
 // The game engine measures spots from the team in possession's own goal line.
-// Keep the attack pointing right, including after turnovers and during overtime.
+// The display can be mirrored independently of the stored spot.
 const lineToGain = computed(() => {
   const { phase, ended, goalToGo, ball, distance } = props.state;
   if (phase !== "scrimmage" || ended) return null;
@@ -67,7 +63,7 @@ const lineToGain = computed(() => {
 });
 const marks = Array.from({ length: 101 }, (_, yard) => yard);
 function position(yard: number) {
-  return 3 + yard * 0.94;
+  return 3 + fieldX(yard, props.left) * 0.94;
 }
 const fieldDescription = computed(() => {
   if (props.state.ended)
@@ -76,8 +72,9 @@ const fieldDescription = computed(() => {
     });
   const first = lineToGain.value;
   return [
-    t("{team} spielt nach rechts", { team: offense.value }),
+    t(props.left ? "{team} spielt nach links" : "{team} spielt nach rechts", { team: offense.value }),
     t("Ball auf {spot}", { spot: spotLabel(props.state.ball) }),
+    props.pending ? t("Endpunkt {spot}", { spot: spotLabel(ball.value) }) : "",
     first === null
       ? ""
       : first === 100
@@ -93,33 +90,36 @@ const fieldDescription = computed(() => {
     <div class="fl-match">
       <div class="fl-matchup">
         <img v-if="club.logo" :src="club.logo" alt="" />
-        <span>{{
-          t("{home} gegen {away}", { home: club.name, away: club.opponent })
-        }}</span>
+        <span v-show="!notice">{{ t("{home} gegen {away}", { home: club.name, away: club.opponent }) }}</span>
+        <span class="fl-confirm" role="status" aria-atomic="true">
+          <template v-if="notice">
+            <Check aria-hidden="true" :size="16" /><span>{{ notice }}</span>
+          </template>
+        </span>
       </div>
       <div class="fl-points">
         <button
           class="fl-team"
           :aria-label="t('{club} · Club bearbeiten', { club: club.name })"
-          @click="emit('settings')"
+          @click="emit('settings', 'club')"
         >
           {{ club.short }}
         </button>
         <button
-          class="fl-value"
+          class="fl-value" :disabled="pending || state.ended"
           :aria-label="t('Heimspielstand bearbeiten')"
           :aria-expanded="expanded === 'score'"
-          aria-controls="inline-situation"
+          :aria-controls="expanded ? 'inline-situation' : undefined"
           @click="emit('situation', 'score')"
         >
           {{ state.home }}
         </button>
         <span class="fl-colon" aria-hidden="true">:</span>
         <button
-          class="fl-value"
+          class="fl-value" :disabled="pending || state.ended"
           :aria-label="t('Gastspielstand bearbeiten')"
           :aria-expanded="expanded === 'score'"
-          aria-controls="inline-situation"
+          :aria-controls="expanded ? 'inline-situation' : undefined"
           @click="emit('situation', 'score')"
         >
           {{ state.away }}
@@ -127,28 +127,31 @@ const fieldDescription = computed(() => {
         <button
           class="fl-team"
           :aria-label="t('{club} · Gegner bearbeiten', { club: club.opponent })"
-          @click="emit('settings')"
+          @click="emit('settings', 'game')"
         >
           {{ club.opponentShort }}
         </button>
       </div>
       <div class="fl-status">
         <button
-          class="fl-clock"
+          class="fl-clock" :disabled="pending || state.ended"
           :aria-expanded="expanded === 'clock'"
-          aria-controls="inline-situation"
+          :aria-controls="expanded ? 'inline-situation' : undefined"
           @click="emit('situation', 'clock')"
         >
-          {{ period }} <span>·</span> {{ time }} <ChevronDown :size="14" />
+          <span>{{ period }}</span> <span aria-hidden="true">·</span> <span>{{ time }}</span>
+          <ChevronDown v-if="!state.ended" :size="14" />
         </button>
-        <span class="fl-possession"
-          >{{ possessionText }} <ChevronRight v-if="!state.ended" :size="14"
-        /></span>
+        <button class="fl-possession" type="button" :disabled="pending || state.ended"
+          :aria-expanded="expanded === 'field'" :aria-controls="expanded ? 'inline-situation' : undefined"
+          @click="emit('situation', 'field')">
+          {{ possessionText }} <ChevronDown v-if="!state.ended" :size="14" />
+        </button>
       </div>
     </div>
     <div class="fl-pitch" role="group" :aria-label="fieldDescription">
       <span class="fl-pitch-label" aria-hidden="true">{{
-        t("Ball auf {spot}", { spot: spotLabel(ball) })
+        t(pending ? "Endpunkt {spot}" : "Ball auf {spot}", { spot: spotLabel(ball) })
       }}</span>
       <span
         v-for="yard in marks"
@@ -168,25 +171,27 @@ const fieldDescription = computed(() => {
         :style="{ left: position(lineToGain) + '%' }"
         aria-hidden="true"
       ></div>
+      <div v-if="pending && ball !== state.ball" class="fl-path" aria-hidden="true"
+        :style="{ left: Math.min(position(ball), position(state.ball)) + '%',
+          width: Math.abs(ball - state.ball) * .94 + '%', top: hashHeight }"></div>
       <div
         class="fl-ball"
         :style="{ left: position(ball) + '%', '--hash-top': hashHeight }"
         aria-hidden="true"
       >
-        <span><ChevronRight :size="20" :stroke-width="4" /></span>
+        <span><ChevronLeft v-if="left" :size="20" :stroke-width="4" /><ChevronRight v-else :size="20" :stroke-width="4" /></span>
       </div>
       <input
         v-if="!state.ended"
         class="field-position-slider"
+        :dir="left ? 'rtl' : 'ltr'"
         type="range"
         min="1"
         max="99"
         :value="ball"
-        :aria-label="t('Feldposition verschieben')"
+        :aria-label="t(pending ? 'Endpunkt verschieben' : 'Feldposition verschieben')"
         :aria-valuetext="spotLabel(ball)"
-        @input="previewBall = Number(($event.target as HTMLInputElement).value)"
-        @change="placeBall"
-        @pointercancel="previewBall = null"
+        v-on="sliderEvents"
       />
     </div>
   </section>
@@ -203,7 +208,7 @@ const fieldDescription = computed(() => {
 }
 .fl-match {
   min-width: 0;
-  padding: 12px 22px 4px;
+  padding: 6px 18px 2px;
 }
 .fl-matchup,
 .fl-pitch-label {
@@ -229,6 +234,24 @@ const fieldDescription = computed(() => {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.fl-matchup .fl-confirm {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  letter-spacing: 0;
+  font-size: 13px;
+  text-transform: none;
+}
+.fl-matchup .fl-confirm:empty { position: absolute; }
+.fl-confirm svg {
+  background: var(--club-secondary);
+  color: var(--on-secondary);
+  border-radius: 50%;
+  flex: none;
+  padding: 1px;
+  stroke-width: 3px;
 }
 .fl-score button {
   border: 0;
@@ -265,7 +288,7 @@ const fieldDescription = computed(() => {
 .fl-score .fl-value {
   min-width: 44px;
   font: inherit;
-  font-size: clamp(42px, 5.7vw, 66px);
+  font-size: clamp(38px, 4.5vw, 50px);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -288,13 +311,25 @@ const fieldDescription = computed(() => {
   font: inherit;
   gap: 5px;
 }
-.fl-clock span {
+.fl-clock span[aria-hidden] {
   opacity: 0.7;
 }
-.fl-possession {
-  gap: 2px;
-  border-inline-start: 1px solid currentColor;
-  padding-inline-start: 9px;
+.fl-score .fl-possession {
+  gap: 4px;
+  font: inherit;
+}
+.fl-status::before {
+  content: "";
+  height: 16px;
+  width: 1px;
+  background: currentColor;
+  opacity: .6;
+  order: 1;
+}
+.fl-possession { order: 2; }
+.fl-score button:disabled {
+  opacity: 1;
+  cursor: default;
 }
 .fl-pitch {
   --five-yards: 4.7%;
@@ -317,9 +352,10 @@ const fieldDescription = computed(() => {
   );
 }
 .fl-pitch-label {
+  pointer-events: none;
   position: absolute;
   left: 14px;
-  top: 12px;
+  top: 7px;
   z-index: 1;
   text-shadow: 0 1px var(--club-primary);
 }
@@ -338,10 +374,12 @@ const fieldDescription = computed(() => {
   opacity: 0.48;
 }
 .fl-mark::before {
-  top: 36%;
+  top: 37.5%;
+  transform: translateY(-50%);
 }
 .fl-mark::after {
-  bottom: 31%;
+  bottom: 37.5%;
+  transform: translateY(50%);
 }
 .fl-major {
   background: color-mix(in srgb, var(--on-primary) 36%, transparent);
@@ -363,6 +401,14 @@ const fieldDescription = computed(() => {
 .fl-gain {
   border-left: 3px dashed #ffd36a;
   filter: drop-shadow(0 0 1px #29280d);
+}
+.fl-path {
+  position: absolute;
+  height: 7px;
+  transform: translateY(-50%);
+  background: var(--club-secondary);
+  box-shadow: 0 0 0 1px var(--on-primary);
+  border-radius: 6px;
 }
 .fl-ball {
   border-left: 2px solid var(--on-primary);
@@ -452,7 +498,8 @@ const fieldDescription = computed(() => {
     flex-direction: column;
     align-items: flex-end;
   }
-  .fl-possession {
+  .fl-status::before { display: none; }
+  .fl-score .fl-possession {
     padding: 0 0 4px;
     border: 0;
     font-size: 11px;
@@ -480,8 +527,60 @@ const fieldDescription = computed(() => {
     align-items: center;
     gap: 10px;
   }
-  .fl-possession {
+  .fl-score .fl-possession {
     padding: 0;
   }
+}
+@media (min-width: 800px) and (max-height: 730px) {
+  .fl-score { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+  .fl-match {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 2px 12px;
+    gap: 0 8px;
+  }
+  .fl-matchup { align-self: end; min-width: 0; font-size: 10px; }
+  .fl-points { align-self: start; gap: 2px; }
+  .fl-status {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .fl-status::before { display: none; }
+  .fl-score .fl-team { font-size: clamp(20px, 2.45vw, 29px); }
+  .fl-score .fl-value { font-size: clamp(32px, 4vw, 43px); }
+}
+@media (min-width: 371px) and (max-width: 540px) {
+  .fl-match {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 1px 5px;
+    padding: 4px 8px 0;
+  }
+  .fl-score .fl-team { font-size: 19px; }
+  .fl-score .fl-value { font-size: 33px; }
+  .fl-status {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+  .fl-score .fl-clock, .fl-score .fl-possession {
+    flex-direction: column;
+    justify-content: center;
+    min-width: 44px;
+    gap: 0;
+    padding: 0;
+    max-width: 64px;
+    font-size: 12px;
+    text-wrap: balance;
+  }
+  .fl-clock span[aria-hidden], .fl-status svg { display: none; }
+  .fl-score .fl-possession { border-left: 1px solid color-mix(in srgb, currentColor 28%, transparent); border-radius: 0; padding-left: 4px; }
+}
+@media (max-width: 540px) and (max-height: 900px) {
+  .fl-pitch { min-height: 46px; }
+  .fl-pitch-label { display: none; }
 }
 </style>
